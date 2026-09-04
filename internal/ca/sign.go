@@ -147,6 +147,12 @@ type SignConfig struct {
 	// can opt in without breaking existing CN-only issuance.
 	RequireTLSServerSAN    bool
 	AIC                    *AICConfig                    // Agent Identity Certificate configuration
+	// SPIFFEID, when set, is placed in the certificate SAN URIs (RFC 7555
+	// spiffe:// URI) as the workload's SPIFFE identity. It is kept distinct from
+	// AIC.AgentId so the AIC extension can carry the plain agent name (matching
+	// the DA-authorized identity) while the SPIFFE ID lives only in the SAN —
+	// this is what the validating side (gateway) actually enforces on.
+	SPIFFEID               string
 	PrincipalAuthorization *PrincipalAuthorizationConfig // user authorization
 	Scope                  string                        // admin scope: which CAs this admin can manage (comma-separated)
 	// MaxAgentProxyValidity is the hard upper bound for agent-proxy (authorized mode)
@@ -933,8 +939,14 @@ func applyProfile(tmpl *x509.Certificate, sc *SignConfig) error {
 				return fmt.Errorf("build AIC extension: %w", err)
 			}
 			tmpl.ExtraExtensions = append(tmpl.ExtraExtensions, ext)
-			// SPIFFE identity: if agentId is in SPIFFE format, add it as a SAN URI.
-			if pki.IsSPIFFEAgentID(sc.AIC.AgentId) {
+			// SPIFFE identity: the canonical SPIFFE ID is carried on SignConfig
+			// and embedded as a SAN URI. Backward compat: an AgentId already in
+			// spiffe:// form (legacy callers) is also added to the SAN.
+			if sc.SPIFFEID != "" {
+				if err := pki.AddSPIFFESANToCert(tmpl, sc.SPIFFEID); err != nil {
+					return fmt.Errorf("add SPIFFE SAN: %w", err)
+				}
+			} else if pki.IsSPIFFEAgentID(sc.AIC.AgentId) {
 				if err := pki.AddSPIFFESANToCert(tmpl, sc.AIC.AgentId); err != nil {
 					return fmt.Errorf("add SPIFFE SAN: %w", err)
 				}

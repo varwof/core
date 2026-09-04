@@ -452,28 +452,53 @@ func (s *Server) apiIssueCert(w http.ResponseWriter, r *http.Request) {
 		if req.DelegationMode != nil {
 			dm = ca.DelegationMode(*req.DelegationMode)
 		}
-		// SPIFFE identity integration: transform agentId to SPIFFE URI format.
-		agentId := req.AgentId
+		// SPIFFE identity integration: derive a SPIFFE URI from agentId and
+		// embed it ONLY in the certificate SAN — the AIC AgentId stays the plain
+		// agent name so it matches what the DA signer authorized (C3 signature
+		// verification reconstructs DelegationAuthTBS.AgentId from aic.AgentId).
+		var spiffeID string
 		if req.IsSPIFFE != nil && *req.IsSPIFFE {
-			if req.SPIFFEDomain == "" {
-				s.apiErr(w, r, http.StatusBadRequest, "api.spiffe_domain_required", "spiffe_trust_domain is required when is_spiffe=true")
+			// The trust domain comes from the request, or defaults to / is
+			// constrained by the configured SPIFFE trust domain. Fail closed:
+			// a request may not invent a realm outside the configured one.
+			td := req.SPIFFEDomain
+			var cfgTD string
+			if cfg := s.getConfig(); cfg != nil && cfg.SPIFFE != nil {
+				cfgTD = cfg.SPIFFE.TrustDomain
+			}
+			switch {
+			case td == "" && cfgTD == "":
+				s.apiErr(w, r, http.StatusBadRequest, "api.spiffe_domain_required", "spiffe_trust_domain is required when is_spiffe=true (no configured default)")
+				return
+			case td == "":
+				td = cfgTD
+			case cfgTD != "" && td != cfgTD:
+				s.apiErr(w, r, http.StatusBadRequest, "api.spiffe_domain_mismatch", fmt.Sprintf("spiffe_trust_domain %q does not match configured trust domain %q", td, cfgTD))
 				return
 			}
-			spiffeID := pki.BuildSPIFFEID(req.SPIFFEDomain, req.AgentId)
-			if err := pki.ValidateSPIFFEID(spiffeID, req.SPIFFEDomain); err != nil {
+			// RFC 7555: a SPIFFE trust domain must be a non-empty DNS-style
+			// name (at least one dot) and must not contain scheme separators.
+			if !validSPIFFETrustDomain(td) {
+				s.apiErr(w, r, http.StatusBadRequest, "api.invalid_spiffe_domain", fmt.Sprintf("invalid spiffe_trust_domain %q: must be a dotted trust domain (e.g. %q)", td, td+"."+"example"))
+				return
+			}
+			spiffeID = pki.BuildSPIFFEID(td, req.AgentId)
+			if err := pki.ValidateSPIFFEID(spiffeID, td); err != nil {
 				s.apiErr(w, r, http.StatusBadRequest, "api.invalid_spiffe_id", err.Error())
 				return
 			}
-			agentId = spiffeID
 		}
 		sc.AIC = &ca.AICConfig{
-			AgentId:                  agentId,
+			AgentId:                  req.AgentId,
 			PrincipalUid:             pu,
 			Capabilities:             caps,
 			DelegationMode:           dm,
 			AuthorizationConstraints: apiConstraintsToCA(req.AuthorizationConstraints),
 			DelegationAuthorization:  userAuth,
 		}
+		// SPIFFE ID is carried on the SignConfig so sign.go can place it in the
+		// SAN URIs without polluting the AIC AgentId field.
+		sc.SPIFFEID = spiffeID
 		// Capability registration validation (single source of truth): capabilities declared in AIC must be registered.
 		sc.ValidateCapabilities = s.validateCapabilities
 		// v1.7.1 spec: delegationAuthorization is required; missing user authorization signature → reject AIC issuance
@@ -1721,6 +1746,19 @@ func verifyRSASignature(cert *x509.Certificate, digest, sig []byte) error {
 		return fmt.Errorf("not RSA public key")
 	}
 	return rsa.VerifyPKCS1v15(pub, crypto.SHA256, digest, sig)
+}
+
+// validSPIFFETrustDomain reports whether td is a well-formed SPIFFE trust
+// domain (RFC 7555): non-empty, DNS-style with at least one dot, and free of
+// scheme/path separators. Mirrors the validating side (gateway-core ParseSPIFFEID).
+func validSPIFFETrustDomain(td string) bool {
+	if td == "" || !strings.Contains(td, ".") {
+		return false
+	}
+	if strings.ContainsAny(td, ":/?#[]@ \t") {
+		return false
+	}
+	return true
 }
 
 // requireDelegationIdentity reports whether AIC delegated issuance must resolve
