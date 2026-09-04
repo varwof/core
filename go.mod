@@ -7,6 +7,7 @@ require (
 	github.com/go-pdf/fpdf v0.9.0
 	github.com/miekg/dns v1.1.62
 	github.com/prometheus/client_golang v1.20.5
+	github.com/spiffe/go-spiffe/v2 v2.8.1
 	github.com/tjfoc/gmsm v1.4.1
 	github.com/varwof/engine v0.2.0
 	github.com/varwof/pkcs7 v0.1.1
