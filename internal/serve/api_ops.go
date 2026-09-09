@@ -513,12 +513,16 @@ func (s *Server) apiIssueCert(w http.ResponseWriter, r *http.Request) {
 		// ca library layer (VerifyDelegationAuthorization) and is re-run inside
 		// Sign() via sc.UserCert (defense in depth; idempotent). Nonce is consumed
 		// only after verification passes (replay check).
+		// V2 agent SPKI binding: pass the agent public key DER so
+		// VerifyDelegationAuthorization can construct an AgentKeyBinding when
+		// version=2 (or negotiate v2→v1 when version=0).
 		userCert, err := resolveDAUserCert(r, req.UserCertPEM, pu)
 		if err != nil {
 			s.apiErr(w, r, http.StatusForbidden, "api.delegation_signature_invalid", err.Error())
 			return
 		}
-		if err := ca.VerifyDelegationAuthorization(userCert, sc.AIC); err != nil {
+		agentSPKI, _ := x509.MarshalPKIXPublicKey(sc.SubjectPubKey)
+		if err := ca.VerifyDelegationAuthorization(userCert, sc.AIC, agentSPKI); err != nil {
 			s.apiErr(w, r, http.StatusForbidden, "api.delegation_signature_invalid", err.Error())
 			return
 		}

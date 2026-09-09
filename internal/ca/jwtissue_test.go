@@ -318,8 +318,16 @@ func TestSignJWT_RepresentativeRequiresDA(t *testing.T) {
 
 func buildTestDA(t *testing.T, principalKey *ecdsa.PrivateKey, keyHash []byte) string {
 	t.Helper()
+	ts := time.Now().Unix()
+	nonce := b64uEncode(make([]byte, 32))
 	da := aicjwt.DAClaims{
-		Ver:     1,
+		Ver:     2,
+		Iss:     "r:i",
+		Sub:     "r:i",
+		Aud:     aicjwt.Audience{"varwof-core"},
+		Exp:     ts + 7200,
+		Iat:     ts,
+		Jti:     nonce,
 		AgentID: "agent-rep",
 		Principal: aicjwt.Principal{
 			Realm: "r", ID: "i", KeyHash: b64uEncode(keyHash), HashAlg: "sha-256",
@@ -327,9 +335,9 @@ func buildTestDA(t *testing.T, principalKey *ecdsa.PrivateKey, keyHash []byte) s
 		Reason:            aicjwt.Reason{Code: "ROTATION", Desc: "test DA"},
 		Capabilities:      []aicjwt.Capability{{Scheme: "std/database-v1", ID: "SELECT:*"}},
 		DelegationMode:    "representative",
-		RequestedLifetime: 3600,
-		TS:                time.Now().Unix(),
-		Nonce:             b64uEncode(make([]byte, 32)),
+		RequestedLifetime: 7200,
+		TS:                ts,
+		Nonce:             nonce,
 	}
 	hdrBS, err := json.Marshal(&aicjwt.Header{Alg: "ES256", Typ: "aic+da+jwt", Kid: "principal-kid"})
 	if err != nil {

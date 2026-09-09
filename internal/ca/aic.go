@@ -222,6 +222,12 @@ type AIC struct {
 
 // AICConfig is the configuration needed to issue the AIC extension.
 // BuildAIC uses required fields to construct the ASN.1 extension.
+// Version is the DA / AIC envelope version:
+//   - 0 (unspecified): BuildAIC applies the current default — version 2 with
+//     agent SPKI binding (agentKeyBinding must be populated before calling).
+//   - 1: legacy v1 (no agentKeyBinding).
+//   - 2: explicit v2.
+//   - Any other value: BuildAIC rejects.
 type AICConfig struct {
 	AgentId                  string
 	PrincipalUid             PrincipalUid
@@ -229,6 +235,7 @@ type AICConfig struct {
 	Capabilities             []Capability
 	AuthorizationConstraints []Capability
 	DelegationAuthorization  *DelegationAuthorization
+	Version                  int
 }
 
 // errCapOverflow is the protection error for capability_overflow (draft-02 §6.4: MUST NOT > 256).
@@ -310,8 +317,19 @@ func BuildAIC(cfg AICConfig) (pkix.Extension, error) {
 		return pkix.Extension{}, fmt.Errorf("aic: authorizationConstraints count %d exceeds max 32", len(cfg.AuthorizationConstraints))
 	}
 
+	// DA version resolution: 0 → current default (2); 1/2 pass through; else reject.
+	daVersion := cfg.Version
+	switch daVersion {
+	case 0:
+		daVersion = pki.DAVersion2
+	case pki.DAVersion1, pki.DAVersion2:
+		// pass
+	default:
+		return pkix.Extension{}, fmt.Errorf("aic: version %d: must be 1 or 2", cfg.Version)
+	}
+
 	ext := AIC{
-		Version:                  1,
+		Version:                  daVersion,
 		AgentId:                  cfg.AgentId,
 		PrincipalUid:             cfg.PrincipalUid,
 		DelegationMode:           cfg.DelegationMode,

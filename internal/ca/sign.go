@@ -307,10 +307,7 @@ func CheckPublicKeyStrength(pub any) error {
 		// nil is a sentinel meaning "no key supplied"; the caller handles it.
 		return nil
 	default:
-		// M7 security fix: unknown key types must fail closed. Previously the
-		// default case accepted any key type, bypassing RSA-bit-length and
-		// EC-curve strength checks for non-RSA/ECDSA/Ed25519 keys.
-		return fmt.Errorf("unsupported public key type %T (must be RSA, ECDSA or Ed25519)", pub)
+		return checkSM2PublicKeyStrength(pub)
 	}
 }
 
@@ -434,10 +431,15 @@ func Sign(sc *SignConfig) (*SignResult, error) {
 	// certificate is supplied, the DelegationAuthorization evidence is verified
 	// here — regardless of caller (server API or library consumer). Anti-replay
 	// (nonce consumption) runs after verification when a hook is configured.
+	// V2 agent SPKI binding: the agent public key DER is computed once and
+	// reused in both the v1 fallback and v2 agentKeyBinding construction.
 	if sc.AIC != nil && sc.UserCert != nil {
-		if err := VerifyDelegationAuthorization(sc.UserCert, sc.AIC); err != nil {
+		agentSPKI, _ := x509.MarshalPKIXPublicKey(subjKey)
+		if err := VerifyDelegationAuthorization(sc.UserCert, sc.AIC, agentSPKI); err != nil {
 			return nil, fmt.Errorf("delegation authorization validation: %w", err)
 		}
+		// sc.AIC.Version is mutated in-place by VerifyDelegationAuthorization
+		// (0 → 1 or 2 after negotiation) so BuildAIC uses the effective version.
 		if sc.ConsumeDANonce != nil && sc.AIC.DelegationAuthorization != nil {
 			if err := sc.ConsumeDANonce(sc.AIC.DelegationAuthorization.Nonce); err != nil {
 				return nil, fmt.Errorf("delegation authorization nonce: %w", err)
@@ -528,7 +530,7 @@ func Sign(sc *SignConfig) (*SignResult, error) {
 				"cn", sc.CommonName, "ca", sc.CAName, "profile", sc.Profile)
 		}
 
-		pubBytes, err := x509.MarshalPKIXPublicKey(sc.CAKey.Public())
+		pubBytes, err := marshalPKIXPublicKey(sc.CAKey.Public())
 		if err != nil {
 			return nil, fmt.Errorf("marshal public key for SKI: %w", err)
 		}
@@ -540,7 +542,7 @@ func Sign(sc *SignConfig) (*SignResult, error) {
 			if len(sc.CACert.SubjectKeyId) > 0 {
 				tmpl.AuthorityKeyId = sc.CACert.SubjectKeyId
 			} else {
-				caPubBytes, err := x509.MarshalPKIXPublicKey(sc.CACert.PublicKey)
+				caPubBytes, err := marshalPKIXPublicKey(sc.CACert.PublicKey)
 				if err != nil {
 					return nil, fmt.Errorf("marshal CA public key for AKI: %w", err)
 				}
@@ -1639,11 +1641,11 @@ func SignCACSR(cfg *OfflineSignConfig) ([]byte, *big.Int, error) {
 	setHash(tmpl, cfg.Hash, cfg.CAKey)
 
 	// Subject Key Identifier
-	pubBytes, _ := x509.MarshalPKIXPublicKey(cfg.CSR.PublicKey)
+	pubBytes, _ := marshalPKIXPublicKey(cfg.CSR.PublicKey)
 	tmpl.SubjectKeyId = sha256hash(pubBytes)[:20]
 
 	// Authority Key Identifier
-	caPubBytes, _ := x509.MarshalPKIXPublicKey(cfg.CACert.PublicKey)
+	caPubBytes, _ := marshalPKIXPublicKey(cfg.CACert.PublicKey)
 	tmpl.AuthorityKeyId = sha256hash(caPubBytes)[:20]
 
 	// Include extensions from CSR if present

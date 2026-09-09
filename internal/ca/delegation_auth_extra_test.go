@@ -106,14 +106,14 @@ func signDA(t *testing.T, key crypto.Signer, aic *AICConfig, autoOID asn1.Object
 }
 
 func TestVerifyDelegationAuthorization(t *testing.T) {
-	if err := VerifyDelegationAuthorization(nil, &AICConfig{}); err == nil {
+	if err := VerifyDelegationAuthorization(nil, &AICConfig{}, nil); err == nil {
 		t.Fatal("nil user cert must error")
 	}
-	if err := VerifyDelegationAuthorization(&x509.Certificate{}, nil); err == nil {
+	if err := VerifyDelegationAuthorization(&x509.Certificate{}, nil, nil); err == nil {
 		t.Fatal("nil AIC must error")
 	}
 	aic := newDAConfig(nil, OIDSigECDSAWithSHA256)
-	if err := VerifyDelegationAuthorization(&x509.Certificate{PublicKey: nil}, aic); err == nil {
+	if err := VerifyDelegationAuthorization(&x509.Certificate{PublicKey: nil}, aic, nil); err == nil {
 		t.Fatal("empty signature must error")
 	}
 }
@@ -126,13 +126,13 @@ func TestVerifyDelegationAuthorizationECDSA(t *testing.T) {
 	aic := newDAConfig(&key.PublicKey, OIDSigECDSAWithSHA256)
 	signDA(t, key, aic, OIDSigECDSAWithSHA256)
 	cert := baseDACert(&key.PublicKey)
-	if err := VerifyDelegationAuthorization(cert, aic); err != nil {
+	if err := VerifyDelegationAuthorization(cert, aic, nil); err != nil {
 		t.Fatalf("valid ECDSA DA rejected: %v", err)
 	}
 
 	wrong := newDAConfig(&key.PublicKey, OIDSigEd25519)
 	wrong.DelegationAuthorization.SignatureValue = aic.DelegationAuthorization.SignatureValue
-	if err := VerifyDelegationAuthorization(baseDACert(&key.PublicKey), wrong); err == nil {
+	if err := VerifyDelegationAuthorization(baseDACert(&key.PublicKey), wrong, nil); err == nil {
 		t.Fatal("wrong ECDSA OID must error")
 	}
 
@@ -140,14 +140,14 @@ func TestVerifyDelegationAuthorizationECDSA(t *testing.T) {
 	tampered.DelegationAuthorization.SignatureAlgorithm.Algorithm = OIDSigECDSAWithSHA256
 	tampered.DelegationAuthorization.SignatureValue = aic.DelegationAuthorization.SignatureValue
 	tampered.DelegationAuthorization.SignatureValue[len(tampered.DelegationAuthorization.SignatureValue)-1] ^= 0x01
-	if err := VerifyDelegationAuthorization(baseDACert(&key.PublicKey), tampered); err == nil {
+	if err := VerifyDelegationAuthorization(baseDACert(&key.PublicKey), tampered, nil); err == nil {
 		t.Fatal("tampered ECDSA DA must error")
 	}
 
 	mismatch := newDAConfig(&key.PublicKey, OIDSigECDSAWithSHA256)
 	mismatch.PrincipalUid.KeyHash = []byte{0xde, 0xad}
 	mismatch.DelegationAuthorization.SignatureValue = aic.DelegationAuthorization.SignatureValue
-	if err := VerifyDelegationAuthorization(baseDACert(&key.PublicKey), mismatch); err == nil {
+	if err := VerifyDelegationAuthorization(baseDACert(&key.PublicKey), mismatch, nil); err == nil {
 		t.Fatal("keyHash mismatch must error")
 	}
 }
@@ -160,19 +160,19 @@ func TestVerifyDelegationAuthorizationRSA(t *testing.T) {
 
 	pkcs1 := newDAConfig(&key.PublicKey, OIDSigRSAWithSHA256)
 	signDA(t, key, pkcs1, OIDSigRSAWithSHA256)
-	if err := VerifyDelegationAuthorization(baseDACert(&key.PublicKey), pkcs1); err != nil {
+	if err := VerifyDelegationAuthorization(baseDACert(&key.PublicKey), pkcs1, nil); err != nil {
 		t.Fatalf("valid RSA-PKCS1 DA rejected: %v", err)
 	}
 
 	pss := newDAConfig(&key.PublicKey, OIDSigRSAPSSWithSHA256)
 	signDA(t, key, pss, OIDSigRSAPSSWithSHA256)
-	if err := VerifyDelegationAuthorization(baseDACert(&key.PublicKey), pss); err != nil {
+	if err := VerifyDelegationAuthorization(baseDACert(&key.PublicKey), pss, nil); err != nil {
 		t.Fatalf("valid RSA-PSS DA rejected: %v", err)
 	}
 
 	unsupported := newDAConfig(&key.PublicKey, asn1.ObjectIdentifier{1, 2, 3, 4})
 	unsupported.DelegationAuthorization.SignatureValue = pss.DelegationAuthorization.SignatureValue
-	if err := VerifyDelegationAuthorization(baseDACert(&key.PublicKey), unsupported); err == nil {
+	if err := VerifyDelegationAuthorization(baseDACert(&key.PublicKey), unsupported, nil); err == nil {
 		t.Fatal("unsupported RSA OID must error")
 	}
 }
@@ -184,13 +184,13 @@ func TestVerifyDelegationAuthorizationEd25519(t *testing.T) {
 	}
 	aic := newDAConfig(pub, OIDSigEd25519)
 	signDA(t, priv, aic, OIDSigEd25519)
-	if err := VerifyDelegationAuthorization(baseDACert(pub), aic); err != nil {
+	if err := VerifyDelegationAuthorization(baseDACert(pub), aic, nil); err != nil {
 		t.Fatalf("valid Ed25519 DA rejected: %v", err)
 	}
 
 	wrong := newDAConfig(pub, OIDSigECDSAWithSHA256)
 	wrong.DelegationAuthorization.SignatureValue = aic.DelegationAuthorization.SignatureValue
-	if err := VerifyDelegationAuthorization(baseDACert(pub), wrong); err == nil {
+	if err := VerifyDelegationAuthorization(baseDACert(pub), wrong, nil); err == nil {
 		t.Fatal("wrong Ed25519 OID must error")
 	}
 }
@@ -198,7 +198,7 @@ func TestVerifyDelegationAuthorizationEd25519(t *testing.T) {
 func TestVerifyDelegationAuthorizationUnsupportedKey(t *testing.T) {
 	aic := newDAConfig(big.NewInt(42), OIDSigECDSAWithSHA256)
 	aic.DelegationAuthorization.SignatureValue = []byte{0x01}
-	if err := VerifyDelegationAuthorization(&x509.Certificate{PublicKey: nil}, aic); err == nil {
+	if err := VerifyDelegationAuthorization(&x509.Certificate{PublicKey: nil}, aic, nil); err == nil {
 		t.Fatal("unsupported key type must error")
 	}
 }
@@ -215,7 +215,7 @@ func TestVerifyDelegationAuthorization_EmptyKeyHashFailsClosed(t *testing.T) {
 	signDA(t, key, aic, OIDSigECDSAWithSHA256)
 	// Strip the KeyHash (the vulnerable path) but keep a valid signature.
 	aic.PrincipalUid.KeyHash = nil
-	if err := VerifyDelegationAuthorization(baseDACert(&key.PublicKey), aic); err == nil {
+	if err := VerifyDelegationAuthorization(baseDACert(&key.PublicKey), aic, nil); err == nil {
 		t.Fatal("empty keyHash must fail closed")
 	}
 }
@@ -265,7 +265,7 @@ func TestVerifyDelegationAuthorization_UserSignerProtocol(t *testing.T) {
 	// user-signer signs sha256(DER(DelegationAuthTBS)) with its local ECDSA key.
 	signDA(t, key, aic, OIDSigECDSAWithSHA256)
 
-	if err := VerifyDelegationAuthorization(cert, aic); err != nil {
+	if err := VerifyDelegationAuthorization(cert, aic, nil); err != nil {
 		t.Fatalf("user-signer-protocol DA rejected by core: %v", err)
 	}
 }

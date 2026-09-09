@@ -108,7 +108,19 @@ func SignJWT(sc *SignConfig, opts JWTSignOptions) (*SignJWTResult, error) {
 		}
 	}
 	if sc.UserCert != nil {
-		if err := VerifyDelegationAuthorization(sc.UserCert, aic); err != nil {
+		// JWT path: pass the agent public key SPKI so v2 DelegationAuthorizations
+		// (AgentKeyBinding) bind the delegation to the certified agent key.
+		// Version 0 negotiates v2-first with a v1 fallback, so pre-v2 DAs keep
+		// verifying while new issuance degrades to v2 automatically.
+		var agentSPKI []byte
+		if sc.SubjectPubKey != nil {
+			var err error
+			agentSPKI, err = x509.MarshalPKIXPublicKey(sc.SubjectPubKey)
+			if err != nil {
+				return nil, fmt.Errorf("aicjwt: marshal agent public key: %w", err)
+			}
+		}
+		if err := VerifyDelegationAuthorization(sc.UserCert, aic, agentSPKI); err != nil {
 			return nil, err
 		}
 	}
@@ -234,11 +246,22 @@ func SignJWT(sc *SignConfig, opts JWTSignOptions) (*SignJWTResult, error) {
 	}
 
 	daMode := "authorized"
+	repMode := false
 	switch aic.DelegationMode {
 	case DelegationRepresentative:
 		daMode = "representative"
+		repMode = true
 	case DelegationAuthorized:
 		daMode = "authorized"
+	}
+
+	// RFC 7523 sub semantics: authorized mode scopes the token to the agent
+	// (sub = agentId); representative mode issues on behalf of the resource
+	// owner (sub = principal SubjectID) and carries the agent as the RFC 8693
+	// actor, mirroring aicjwt's checkConsistency (draft §5.2).
+	sub := aic.AgentId
+	if repMode {
+		sub = principal.SubjectID()
 	}
 
 	header := aicjwt.Header{Alg: alg, Typ: typ, Kid: kid}
@@ -251,7 +274,7 @@ func SignJWT(sc *SignConfig, opts JWTSignOptions) (*SignJWTResult, error) {
 	}
 	claims := aicjwt.OuterClaims{
 		Iss:      issuer,
-		Sub:      aic.AgentId,
+		Sub:      sub,
 		Aud:      aud,
 		Iat:      nowUnix,
 		Exp:      exp,
@@ -270,6 +293,9 @@ func SignJWT(sc *SignConfig, opts JWTSignOptions) (*SignJWTResult, error) {
 		},
 		Da:           da,
 		AuthzDetails: nil,
+	}
+	if repMode {
+		claims.Act = &aicjwt.Actor{Sub: aic.AgentId}
 	}
 
 	// cnf.jkt = RFC 7638 thumbprint of the subject public key. We derive it
