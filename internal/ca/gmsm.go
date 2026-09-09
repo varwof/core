@@ -114,6 +114,38 @@ func marshalSM2PrivateKey(key crypto.PrivateKey) ([]byte, error) {
 }
 
 // parseSM2PrivateKeyPEM parses an SM2 private key from PEM (gmsm format).
+func isSM2PublicKey(pub crypto.PublicKey) bool {
+	switch k := pub.(type) {
+	case *sm2.PublicKey:
+		return true
+	case *ecdsa.PublicKey:
+		return k.Curve == sm2.P256Sm2()
+	default:
+		return false
+	}
+}
+
+// marshalPKIXPublicKey is the gmsm-aware wrapper around x509.MarshalPKIXPublicKey.
+// gmsm's version handles SM2 public keys (which stdlib cannot encode); for all
+// other key types it falls back to the stdlib (which covers RSA, ECDSA, Ed25519).
+func marshalPKIXPublicKey(pub crypto.PublicKey) ([]byte, error) {
+	if isSM2PublicKey(pub) {
+		return gmx509.MarshalPKIXPublicKey(pub)
+	}
+	return x509.MarshalPKIXPublicKey(pub)
+}
+
+// checkSM2PublicKeyStrength validates an SM2 public key's strength. Called from
+// CheckPublicKeyStrength's default case when gmsm is enabled.
+func checkSM2PublicKeyStrength(pub any) error {
+	if _, ok := pub.(*sm2.PublicKey); ok {
+		// SM2 with P256Sm2 curve is strength-equivalent to ECDSA P-256
+		// per Chinese national standard GM/T 0003.5-2012.
+		return nil
+	}
+	return fmt.Errorf("unsupported public key type %T (must be RSA, ECDSA, Ed25519 or SM2)", pub)
+}
+
 func parseSM2PrivateKeyPEM(pemBytes []byte, pwd []byte) (crypto.Signer, error) {
 	priv, err := gmx509.ReadPrivateKeyFromPem(pemBytes, pwd)
 	if err != nil {

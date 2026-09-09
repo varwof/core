@@ -17,6 +17,10 @@ func generateSM2Key() (crypto.Signer, error) {
 	return nil, fmt.Errorf("SM2 not supported: build with -tags gmsm")
 }
 
+func marshalPKIXPublicKey(pub crypto.PublicKey) ([]byte, error) {
+	return x509.MarshalPKIXPublicKey(pub)
+}
+
 func marshalSM2PrivateKey(_ crypto.PrivateKey) ([]byte, error) {
 	return nil, fmt.Errorf("SM2 not supported: build with -tags gmsm")
 }
@@ -30,6 +34,10 @@ func createSM2Certificate(_, _ *x509.Certificate, _ crypto.PublicKey, _ crypto.S
 
 func parseSM2Certificate(_ []byte) (*x509.Certificate, error) {
 	return nil, fmt.Errorf("SM2 not supported: build with -tags gmsm")
+}
+
+func checkSM2PublicKeyStrength(pub any) error {
+	return fmt.Errorf("unsupported public key type %T (must be RSA, ECDSA or Ed25519)", pub)
 }
 
 func parseSM2PrivateKeyPEM(_ []byte, _ []byte) (crypto.Signer, error) {

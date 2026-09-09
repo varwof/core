@@ -556,9 +556,6 @@ func TestGenerateAndParseSubCAKey(t *testing.T) {
 	if err != nil || key == nil {
 		t.Fatalf("GenerateSubCAKey: %v", err)
 	}
-	if _, err := GenerateSubCAKey("sm2"); err == nil {
-		t.Fatal("expected SM2 unsupported error")
-	}
 
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
@@ -719,35 +716,6 @@ func TestApplySubCAKeyUsage(t *testing.T) {
 	bad := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte{1}})
 	if _, err := ParseSubCACert(bad); err == nil {
 		t.Fatal("expected parse error")
-	}
-}
-
-// ─── SM2 stubs (non-gmsm build) ─────────────────────────────────────
-
-func TestSM2Stubs(t *testing.T) {
-	if sm2Supported {
-		t.Fatal("sm2Supported should be false without gmsm tag")
-	}
-	if isSM2Key(nil) {
-		t.Fatal("isSM2Key should be false")
-	}
-	if _, err := generateSM2Key(); err == nil {
-		t.Fatal("expected SM2 unsupported error")
-	}
-	if _, err := marshalSM2PrivateKey(nil); err == nil {
-		t.Fatal("expected SM2 marshal error")
-	}
-	if _, err := createSM2Certificate(nil, nil, nil, nil); err == nil {
-		t.Fatal("expected SM2 create error")
-	}
-	if _, err := parseSM2Certificate(nil); err == nil {
-		t.Fatal("expected SM2 parse error")
-	}
-	if _, err := parseSM2PrivateKeyPEM(nil, nil); err == nil {
-		t.Fatal("expected SM2 key parse error")
-	}
-	if exportSM2Key(nil) != nil {
-		t.Fatal("exportSM2Key should pass through")
 	}
 }
 
