@@ -159,3 +159,57 @@ func splitPath(p string) []string {
 	}
 	return out
 }
+
+// TestSPIFFETrustDomainCharsetParityWithSPIRE asserts that our
+// validSPIFFETrustDomain agrees with SPIRE's trust-domain acceptance for a
+// representative charset matrix (RFC 7555 §2.1), documenting that we mirror
+// the reference implementation rather than just "at least one dot".
+func TestSPIFFETrustDomainCharsetParityWithSPIRE(t *testing.T) {
+	tds := []string{
+		"varwof.com",
+		"example.org",
+		"a-b_c.d",
+		"nodots",
+		"UPPER.COM", // uppercase is invalid per RFC 7555 (we lowercase first)
+		"bad~.com",  // invalid char
+		"a b.com",   // space
+		"a:b.com",   // colon
+		"a/b.com",   // slash
+		"",          // empty
+		"@x.com",    // invalid char
+		"123.456",   // numeric labels
+		"_lead.com", // underscore allowed by SPIFFE trust-domain charset
+		"x",         // no dot
+	}
+
+	for _, td := range tds {
+		lower := strings.ToLower(td)
+		ours := validSPIFFETrustDomain(lower)
+		// SPIRE acceptance of the (lowercased) trust domain. Note we compare
+		// against the lowercased domain because trust domains are
+		// case-insensitive and we normalize first.
+		_, spireErr := spiffeid.FromString("spiffe://" + lower + "/agent/x")
+		spireOK := spireErr == nil
+
+		// Security property: our acceptance must be a SUBSET of SPIRE's — we
+		// never accept a trust domain SPIRE rejects on charset grounds. We are
+		// allowed to be stricter (at-least-one-dot policy, no '/' inside the
+		// trust domain), so ours may be false where SPIRE is true.
+		if ours && !spireOK {
+			t.Errorf("trust domain %q: we accept %v but SPIRE rejects (subset violated)", td, ours)
+		}
+	}
+
+	// Document our deliberate stricter-than-SPIRE policy decisions: SPIRE
+	// itself accepts a dotted-less trust domain and lets '/' fall through as a
+	// path separator, but we require dotted names and a clean trust domain.
+	for _, td := range []string{"nodots", "x", "a/b.com"} {
+		lower := strings.ToLower(td)
+		if validSPIFFETrustDomain(lower) {
+			t.Errorf("expected %q to be rejected by our stricter policy", td)
+		}
+		if _, err := spiffeid.FromString("spiffe://" + lower + "/agent/x"); err != nil {
+			t.Errorf("SPIRE unexpectedly rejects %q: %v (SPIRE is looser here)", td, err)
+		}
+	}
+}

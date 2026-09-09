@@ -458,28 +458,34 @@ func (s *Server) apiIssueCert(w http.ResponseWriter, r *http.Request) {
 		// verification reconstructs DelegationAuthTBS.AgentId from aic.AgentId).
 		var spiffeID string
 		if req.IsSPIFFE != nil && *req.IsSPIFFE {
-			// The trust domain comes from the request, or defaults to / is
-			// constrained by the configured SPIFFE trust domain. Fail closed:
-			// a request may not invent a realm outside the configured one.
-			td := req.SPIFFEDomain
+			// Fail-closed: SPIFFE issuance is only reachable through a
+			// configured, trusted trust domain. A caller may not invent a realm
+			// by supplying its own domain when none is configured, nor step
+			// outside the configured one. Trust domains are case-insensitive
+			// (RFC 7555), so both sides are normalized to lowercase before the
+			// match.
 			var cfgTD string
 			if cfg := s.getConfig(); cfg != nil && cfg.SPIFFE != nil {
-				cfgTD = cfg.SPIFFE.TrustDomain
+				cfgTD = strings.ToLower(strings.TrimSpace(cfg.SPIFFE.TrustDomain))
 			}
-			switch {
-			case td == "" && cfgTD == "":
-				s.apiErr(w, r, http.StatusBadRequest, "api.spiffe_domain_required", "spiffe_trust_domain is required when is_spiffe=true (no configured default)")
+			if cfgTD == "" {
+				s.apiErr(w, r, http.StatusBadRequest, "api.spiffe_not_configured",
+					"SPIFFE issuance requires a configured spiffe.trust_domain; a caller-supplied realm is not accepted")
 				return
-			case td == "":
+			}
+			td := strings.ToLower(strings.TrimSpace(req.SPIFFEDomain))
+			requested := td != ""
+			if td == "" {
 				td = cfgTD
-			case cfgTD != "" && td != cfgTD:
-				s.apiErr(w, r, http.StatusBadRequest, "api.spiffe_domain_mismatch", fmt.Sprintf("spiffe_trust_domain %q does not match configured trust domain %q", td, cfgTD))
+			}
+			// RFC 7555 §2.1: trust domain charset is [a-z0-9-._], must contain
+			// at least one dot (mirrors SPIRE's spiffeid trust-domain rules).
+			if !validSPIFFETrustDomain(td) {
+				s.apiErr(w, r, http.StatusBadRequest, "api.invalid_spiffe_domain", fmt.Sprintf("invalid spiffe_trust_domain %q: must be a lowercase dotted trust domain (e.g. %q)", td, "example"+"."+"com"))
 				return
 			}
-			// RFC 7555: a SPIFFE trust domain must be a non-empty DNS-style
-			// name (at least one dot) and must not contain scheme separators.
-			if !validSPIFFETrustDomain(td) {
-				s.apiErr(w, r, http.StatusBadRequest, "api.invalid_spiffe_domain", fmt.Sprintf("invalid spiffe_trust_domain %q: must be a dotted trust domain (e.g. %q)", td, td+"."+"example"))
+			if requested && td != cfgTD {
+				s.apiErr(w, r, http.StatusBadRequest, "api.spiffe_domain_mismatch", fmt.Sprintf("spiffe_trust_domain %q does not match configured trust domain %q", td, cfgTD))
 				return
 			}
 			spiffeID = pki.BuildSPIFFEID(td, req.AgentId)
@@ -1753,16 +1759,28 @@ func verifyRSASignature(cert *x509.Certificate, digest, sig []byte) error {
 }
 
 // validSPIFFETrustDomain reports whether td is a well-formed SPIFFE trust
-// domain (RFC 7555): non-empty, DNS-style with at least one dot, and free of
-// scheme/path separators. Mirrors the validating side (gateway-core ParseSPIFFEID).
+// domain per RFC 7555 §2.1: lowercase, charset [a-z0-9-._], and containing at
+// least one dot. This mirrors SPIRE's spiffeid trust-domain charset rules.
+// td is expected to be already lowercased by the caller.
 func validSPIFFETrustDomain(td string) bool {
-	if td == "" || !strings.Contains(td, ".") {
+	if td == "" {
 		return false
 	}
-	if strings.ContainsAny(td, ":/?#[]@ \t") {
-		return false
+	hasDot := false
+	for i := 0; i < len(td); i++ {
+		c := td[i]
+		switch {
+		case c >= 'a' && c <= 'z':
+		case c >= '0' && c <= '9':
+		case c == '-':
+		case c == '_':
+		case c == '.':
+			hasDot = true
+		default:
+			return false
+		}
 	}
-	return true
+	return hasDot
 }
 
 // requireDelegationIdentity reports whether AIC delegated issuance must resolve

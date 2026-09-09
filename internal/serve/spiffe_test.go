@@ -175,17 +175,28 @@ func TestServeIssueSPIFFEDefaultDomain(t *testing.T) {
 	}
 }
 
-func TestServeIssueSPIFFEDomainRequired(t *testing.T) {
+func TestServeIssueSPIFFEUnconfiguredFailsClosed(t *testing.T) {
+	// No SPIFFE configured: is_spiffe=true must be rejected outright — a
+	// caller cannot invent a realm by supplying its own trust domain.
 	srv, _, caCert, caKey := newTestServerWithCASpiffe(t, "")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	body := spiffeC3Body(t, caCert, caKey, map[string]any{"is_spiffe": true})
+	// Even with an explicit caller-supplied domain, issuance is refused.
+	body := spiffeC3Body(t, caCert, caKey, map[string]any{
+		"is_spiffe":           true,
+		"spiffe_trust_domain": "attacker.com",
+	})
 
 	resp := authedPost(t, ts, "/api/v1/certs", "application/json", strings.NewReader(string(body)))
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("expected 400 spiffe_domain_required, got %d", resp.StatusCode)
+		t.Fatalf("expected 400 spiffe_not_configured, got %d", resp.StatusCode)
+	}
+	bb := make([]byte, 4096)
+	n, _ := resp.Body.Read(bb)
+	if !strings.Contains(string(bb[:n]), "spiffe_not_configured") {
+		t.Fatalf("expected spiffe_not_configured error code, got %s", string(bb[:n]))
 	}
 }
 
@@ -206,8 +217,37 @@ func TestServeIssueSPIFFEDomainMismatch(t *testing.T) {
 	}
 }
 
+func TestServeIssueSPIFFECaseInsensitive(t *testing.T) {
+	// Trust domains are case-insensitive (RFC 7555): a request supplying the
+	// configured domain in different casing is accepted and normalized.
+	srv, _, caCert, caKey := newTestServerWithCASpiffe(t, "varwof.com")
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	body := spiffeC3Body(t, caCert, caKey, map[string]any{
+		"is_spiffe":           true,
+		"spiffe_trust_domain": "VARWOF.COM",
+	})
+
+	resp := authedPost(t, ts, "/api/v1/certs", "application/json", strings.NewReader(string(body)))
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		bb := make([]byte, 4096)
+		n, _ := resp.Body.Read(bb)
+		t.Fatalf("expected 200 (case-insensitive match), got %d: %s", resp.StatusCode, string(bb[:n]))
+	}
+	var result struct {
+		SPIFFEID string `json:"spiffe_id"`
+	}
+	json.NewDecoder(resp.Body).Decode(&result)
+	if result.SPIFFEID != "spiffe://varwof.com/agent/spiffe-ag-1" {
+		t.Fatalf("SPIFFEID: expected lowercased spiffe://varwof.com, got %s", result.SPIFFEID)
+	}
+}
+
 func TestServeIssueSPIFFEInvalidDomainFormat(t *testing.T) {
-	srv, _, caCert, caKey := newTestServerWithCASpiffe(t, "")
+	// Config present so the request reaches the RFC 7555 charset check.
+	srv, _, caCert, caKey := newTestServerWithCASpiffe(t, "varwof.com")
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
@@ -220,5 +260,37 @@ func TestServeIssueSPIFFEInvalidDomainFormat(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("expected 400 invalid_spiffe_domain, got %d", resp.StatusCode)
+	}
+}
+
+func TestValidSPIFFETrustDomain(t *testing.T) {
+	valid := []string{
+		"varwof.com",
+		"example.com",
+		"a.b.c",
+		"corp.example.net",
+		"a-b_c.d",
+		"-lead.com", // leading dash is legal under the SPIFFE trust-domain charset
+	}
+	for _, td := range valid {
+		if !validSPIFFETrustDomain(td) {
+			t.Errorf("expected %q to be a valid trust domain", td)
+		}
+	}
+
+	invalid := []string{
+		"",          // empty
+		"nodots",    // no dot
+		"UPPER.com", // uppercase (must be lowercased before calling)
+		"bad~.com",  // invalid char
+		"a b.com",   // space
+		"a:b.com",   // colon
+		"a/b.c",     // slash
+		"@x.com",    // invalid char
+	}
+	for _, td := range invalid {
+		if validSPIFFETrustDomain(td) {
+			t.Errorf("expected %q to be an invalid trust domain", td)
+		}
 	}
 }
