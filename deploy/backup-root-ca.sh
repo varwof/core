@@ -13,8 +13,8 @@ fi
 
 USB="$1"
 BACKUP_DIR="${USB}/pki-root-ca-backup-$(date +%Y%m%d)"
-SRC="/etc/varwof/core/pki/root/private/ca.key"
-CERT="/etc/varwof/core/pki/root/certs/ca.pem"
+SRC="/etc/varwof/core/root/private/ca.key"
+CERT="/etc/varwof/core/root/certs/ca.pem"
 
 if [ ! -d "$USB" ]; then
     echo "ERROR: USB mount point $USB does not exist"

@@ -1,4 +1,4 @@
-# varwof-core-backup — database backup unit
+# varwof-core-backup — PKI backup unit (database + private keys)
 #
 # Install:
 #   sudo install -m 0755 deploy/varwof-core-backup.sh /usr/local/bin/varwof-core-backup
@@ -6,10 +6,11 @@
 #                    deploy/varwof-core-backup.timer /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable --now varwof-core-backup.timer
 #
-# Backups land in /var/lib/varwof/backups and are pruned after 90 days.
+# Backups (pki-*.db + keys-*.tar.gz) land in /var/lib/varwof/backups and are
+# pruned after 90 days.
 
 [Unit]
-Description=Varwof PKI Core database backup
+Description=Varwof PKI Core backup (database + CA private keys)
 Documentation=https://github.com/varwof/core
 After=varwof-core.service
 

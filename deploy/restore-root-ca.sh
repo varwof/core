@@ -25,8 +25,8 @@ if [ -f "$SUM" ]; then
     (cd "$BACKUP" && sha256sum -c checksums.txt)
 fi
 
-KEY_DST="/etc/varwof/core/pki/root/private/ca.key"
-CERT_DST="/etc/varwof/core/pki/root/certs/ca.pem"
+KEY_DST="/etc/varwof/core/root/private/ca.key"
+CERT_DST="/etc/varwof/core/root/certs/ca.pem"
 
 if [ -f "$KEY_DST" ]; then
     echo "WARNING: $KEY_DST already exists. 覆盖? (y/N)"

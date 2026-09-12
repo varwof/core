@@ -1,5 +1,5 @@
 [Unit]
-Description=Varwof PKI Core daily database backup
+Description=Varwof PKI Core daily backup (database + CA private keys)
 Documentation=https://github.com/varwof/core
 
 [Timer]
