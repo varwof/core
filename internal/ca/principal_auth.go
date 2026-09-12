@@ -43,10 +43,21 @@ type PrincipalAuthorization struct {
 	Extensions               []ExtField       `asn1:"optional,omitempty,contextspecific,explicit,tag:2"`
 }
 
+// MaxAuthorizationConstraints caps the constraint list on a PrincipalAuthorization,
+// mirroring types.MaxAuthorizationConstraints (the AIC extension enforces the same
+// bound on its own copy).
+const MaxAuthorizationConstraints = 32
+
 // PrincipalAuthorizationConfig is the configuration needed to issue a PrincipalAuthorization extension.
 type PrincipalAuthorizationConfig struct {
-	Grants           []Capability      `json:"grants,omitempty"`
-	DelegationPolicy *DelegationPolicy `json:"delegation_policy,omitempty"`
+	Grants []Capability `json:"grants,omitempty"`
+	// AuthorizationConstraints is the principal's operational boundary — the
+	// time window / network / parameter limits that every delegation from this
+	// principal inherits.  It is set when the *user* certificate is issued and
+	// is the source of truth the DA and AIC copy from; an agent can only
+	// narrow it, never widen it.
+	AuthorizationConstraints []Capability      `json:"authorization_constraints,omitempty"`
+	DelegationPolicy         *DelegationPolicy `json:"delegation_policy,omitempty"`
 }
 
 // validatePA validates PrincipalAuthorization field constraints (grants≤256, spec P1-A-24).
@@ -70,9 +81,15 @@ func BuildPrincipalAuthorizationExtension(cfg PrincipalAuthorizationConfig) (pki
 	if err := validatePA(cfg.Grants); err != nil {
 		return pkix.Extension{}, err
 	}
+	if len(cfg.AuthorizationConstraints) > MaxAuthorizationConstraints {
+		return pkix.Extension{}, fmt.Errorf(
+			"principal_authorization: authorizationConstraints count %d exceeds max %d",
+			len(cfg.AuthorizationConstraints), MaxAuthorizationConstraints)
+	}
 	ext := PrincipalAuthorization{
-		Version: 1,
-		Grants:  cfg.Grants,
+		Version:                  1,
+		Grants:                   cfg.Grants,
+		AuthorizationConstraints: cfg.AuthorizationConstraints,
 	}
 	if cfg.DelegationPolicy != nil {
 		ext.DelegationPolicy = *cfg.DelegationPolicy
