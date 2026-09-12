@@ -290,9 +290,11 @@ func BuildAIC(cfg AICConfig) (pkix.Extension, error) {
 		return pkix.Extension{}, err
 	}
 	// V10/V15: constraint schemeId whitelist + capabilities must not use constraint scheme.
+	// The canonical scheme is varwof/constraint-v1 (CLC), with "constraint" and
+	// "constraint-v1" accepted as legacy aliases — mirroring types'.
 	for _, c := range cfg.AuthorizationConstraints {
-		if c.SchemeId != "constraint" && c.SchemeId != "constraint-v1" {
-			return pkix.Extension{}, fmt.Errorf("aic: authorizationConstraints schemeId %q: must be \"constraint\" or \"constraint-v1\"", c.SchemeId)
+		if c.SchemeId != "constraint" && c.SchemeId != "constraint-v1" && c.SchemeId != "varwof/constraint-v1" {
+			return pkix.Extension{}, fmt.Errorf("aic: authorizationConstraints schemeId %q: must be \"constraint\", \"constraint-v1\", or \"varwof/constraint-v1\"", c.SchemeId)
 		}
 		// V17: max-concurrent constraint parameters must be {"max": N} and N ∈ 1..1024.
 		if c.CapabilityId == pki.ConstraintConcurrentKey && len(c.Parameters) > 0 {
@@ -302,7 +304,7 @@ func BuildAIC(cfg AICConfig) (pkix.Extension, error) {
 		}
 	}
 	for _, c := range cfg.Capabilities {
-		if c.SchemeId == "constraint" || c.SchemeId == "constraint-v1" {
+		if c.SchemeId == "constraint" || c.SchemeId == "constraint-v1" || c.SchemeId == "varwof/constraint-v1" {
 			return pkix.Extension{}, fmt.Errorf("aic: capability schemeId %q: constraint scheme forbidden in capabilities", c.SchemeId)
 		}
 	}
