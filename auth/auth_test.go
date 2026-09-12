@@ -118,7 +118,7 @@ func TestPolicy_RoleByOU(t *testing.T) {
 		{"console", "console"},
 		{"auto-renew", "auto-renew"},
 		{"reporter", "reporter"},
-		{"gateway:admin", ""},
+		{"gateway:admin", "gateway-admin"},
 		{"unknown", ""},
 	}
 	for _, tt := range tests {
