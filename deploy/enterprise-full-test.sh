@@ -10,7 +10,7 @@ ROOT=$(pwd)
 # ─── 配置 ───
 PKI=/usr/local/bin/core
 TMP=$(mktemp -d /tmp/pki-enterprise-XXXX)
-CFG=$TMP/pki.json
+CFG=$TMP/core.json
 KEYDIR=$TMP/keys
 LOGDIR=$TMP/logs
 PASS=0; FAIL=0; SKIP=0

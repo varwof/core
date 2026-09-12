@@ -5,9 +5,9 @@
     "validity": 365
   },
   "serve": {
-    "listen": ":4430",
     "tls_addr": ":4433",
     "auth_username": "admin",
-    "auth_password": "CHANGE_ME"
+    "auth_password": "CHANGE_ME",
+    "addr": ":4430"
   }
 }

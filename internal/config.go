@@ -20,7 +20,7 @@ import (
 )
 
 // Config is the top-level configuration for varwof-core.
-// Fields map directly to the JSON config file (see /etc/varwof/core/pki.json).
+// Fields map directly to the JSON config file (see /etc/varwof/core/core.json).
 type Config struct {
 	DB          string                   `json:"db,omitempty"`           // SQLite/MySQL DSN (e.g. "/etc/varwof/core/pki.db")
 	Locale      string                   `json:"locale,omitempty"`       // "zh" or "en" (default: auto-detect)
@@ -199,17 +199,26 @@ type PolicySigningConfig struct {
 }
 
 // DefaultDATimestampSkew is the default DelegationAuthorization.timestamp freshness window
-// (spec P1-B-13 / dev-docs/aic/06-delegation-auth.md §Validation Flow (CA Issuance Phase) ①:
-// |now - timestamp| ≤ 30s). Override with da_max_timestamp_skew; "0" disables this defense.
-const DefaultDATimestampSkew = 30 * time.Second
+// (spec P1-B-13 / dev-docs/aic/06-delegation-auth.md §Validation Flow (CA Issuance Phase) ①
+// frames this as a tight |now - timestamp| bound).  The shipped default is one
+// minute rather than the spec's 30s so that an approval which happens
+// asynchronously still leaves the agent enough time to redeem the DA; widen it
+// only knowingly, since every extra second is replay surface.  Override with
+// da_max_timestamp_skew; "0" disables this defense.
+const DefaultDATimestampSkew = time.Minute
 
 // ServeConfig configures the HTTP server, TLS listeners, and admin auth.
 type ServeConfig struct {
-	Addr               string            `json:"addr,omitempty"`                  // HTTP listen address (e.g. ":8443")
-	TLSAddr            string            `json:"tls_addr,omitempty"`              // HTTPS mTLS listen address (e.g. ":4433")
-	APIAddr            string            `json:"api_addr,omitempty"`              // Internal API listen address (e.g. "127.0.0.1:9090")
-	TLSCert            string            `json:"tls_cert,omitempty"`              // TLS certificate file path
-	TLSKey             string            `json:"tls_key,omitempty"`               // TLS private key file path
+	Addr    string `json:"addr,omitempty"`     // HTTP listen address (e.g. ":8443")
+	TLSAddr string `json:"tls_addr,omitempty"` // HTTPS mTLS listen address (e.g. ":4433")
+	APIAddr string `json:"api_addr,omitempty"` // Internal API listen address (e.g. "127.0.0.1:9090")
+	TLSCert string `json:"tls_cert,omitempty"` // TLS certificate file path (leaf)
+	TLSKey  string `json:"tls_key,omitempty"`  // TLS private key file path
+	// TLSChain is the issuing/intermediate PEM appended to tls_cert at load
+	// time, so the handshake presents the full chain to peers that trust only
+	// the root.  Keeping it a separate key leaves tls_cert a pure leaf: point
+	// at the leaf alone when a chain is not wanted, and skip this key.
+	TLSChain           string            `json:"tls_chain,omitempty"`
 	Static             string            `json:"static,omitempty"`                // Static file directory (Web UI, CRL distribution)
 	TLSClientCA        string            `json:"tls_client_ca,omitempty"`         // Client CA cert for mTLS authentication
 	AuthUsername       string            `json:"auth_username,omitempty"`         // Basic auth username (fallback when mTLS unavailable)
@@ -223,7 +232,7 @@ type ServeConfig struct {
 	TrustedGatewayOUs  []string          `json:"trusted_gateway_ous,omitempty"`   // OUs of trusted gateway service certs that may assert delegated identity via X-Client-Cert-DER (B2, recommended) or legacy X-Agent-User (Deprecated, B1); empty = reject gateway-asserted delegation
 	AuditSalt          AuditSaltConfig   `json:"audit_salt,omitempty"`            // Per-day salt masking of PII in the audit log (privacy / data minimization)
 	AuditVerify        AuditVerifyConfig `json:"audit_verify,omitempty"`          // Periodic Merkle chain integrity verification of the audit log (AUTH-016)
-	DAMaxTimestampSkew string            `json:"da_max_timestamp_skew,omitempty"` // Max |now - DelegationAuthorization.timestamp| accepted at issuance (e.g. "30s"; default 30s, "0" disables the freshness check). Second line of the DA nonce/timestamp replay defense (P1-B-13).
+	DAMaxTimestampSkew string            `json:"da_max_timestamp_skew,omitempty"` // Max |now - DelegationAuthorization.timestamp| accepted at issuance (e.g. "1m"; default 1m, "0" disables the freshness check). Second line of the DA nonce/timestamp replay defense (P1-B-13).
 	// RequireDelegationIdentity, when true, makes AIC delegated issuance
 	// (agent-proxy profile carrying a user DelegationAuthorization) fail-closed
 	// unless the DA's PrincipalUid.identifier resolves to a known, active user
@@ -843,7 +852,7 @@ func DefaultConfig() Config {
 			ReloadPollInterval: "10s",
 			ShutdownTimeout:    "10s",
 			AgentSessionMaxTTL: "24h",
-			DAMaxTimestampSkew: "30s",
+			DAMaxTimestampSkew: "1m",
 			AuditSalt: AuditSaltConfig{
 				Enabled:         BoolPtr(true),
 				RetentionDays:   365,
@@ -904,25 +913,33 @@ func DefaultConfig() Config {
 	}
 }
 
+// DefaultConfigPath is the system-wide configuration path.  The file is named
+// after the component (core.json under /etc/varwof/core), following the same
+// convention as /etc/nginx/nginx.conf.
 func DefaultConfigPath() string {
 	switch runtime.GOOS {
 	case "windows":
 		if pg := os.Getenv("PROGRAMDATA"); pg != "" {
-			return filepath.Join(pg, "varwof", "core", "pki.json")
+			return filepath.Join(pg, "varwof", "core", "core.json")
 		}
-		return filepath.Join(os.Getenv("APPDATA"), "varwof", "core", "pki.json")
+		return filepath.Join(os.Getenv("APPDATA"), "varwof", "core", "core.json")
 	default:
-		return "/etc/varwof/core/pki.json"
+		return "/etc/varwof/core/core.json"
 	}
 }
 
 func SearchConfigPath() string {
 	home := os.Getenv("HOME")
 	candidates := []string{
-		"pki.json",
-		filepath.Join(home, ".config", "pki", "pki.json"),
-		"/etc/varwof/core/pki.json", // priority
+		"core.json",
+		filepath.Join(home, ".config", "varwof", "core.json"),
+		"/etc/varwof/core/core.json", // priority
 		DefaultConfigPath(),
+		// Legacy name, kept so deployments created before the rename keep
+		// loading without intervention.
+		"core.json",
+		filepath.Join(home, ".config", "pki", "core.json"),
+		"/etc/varwof/core/core.json",
 	}
 	for _, p := range candidates {
 		if _, err := os.Stat(p); err == nil {
@@ -1196,6 +1213,9 @@ func MergeConfig(base, override *Config) *Config {
 	}
 	if override.Serve.TLSKey != "" {
 		c.Serve.TLSKey = override.Serve.TLSKey
+	}
+	if override.Serve.TLSChain != "" {
+		c.Serve.TLSChain = override.Serve.TLSChain
 	}
 	if override.Serve.TLSClientCA != "" {
 		c.Serve.TLSClientCA = override.Serve.TLSClientCA

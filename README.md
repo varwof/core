@@ -68,6 +68,56 @@ varwof issue --cn server.example.com \
 go build -o /usr/local/bin/varwof ./cmd/pki/
 ```
 
+## Deployment (systemd)
+
+`deploy/varwof-core.service` is a ready-to-use unit. It assumes the PKI tree
+lives in `/etc/varwof/core` and that the service runs as the `varwof` user.
+
+```bash
+go build -o /usr/local/bin/varwof ./cmd/pki
+
+sudo useradd --system --home /etc/varwof --shell /usr/sbin/nologin varwof   # if missing
+sudo mkdir -p /etc/varwof/core
+sudo varwof init-full --out-dir /etc/varwof/core \
+    --root "Varwof Root CA" --org Varwof --domain example.com \
+    --capability-schemes /path/to/capability/data
+sudo chown -R varwof:varwof /etc/varwof
+
+sudo install -m 0644 deploy/varwof-core.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now varwof-core
+```
+
+`init-full` writes the whole tree, including the configuration file
+`/etc/varwof/core/core.json` (named after the component, like
+`/etc/nginx/nginx.conf`) and `authz.json`. It also:
+
+- opens HTTP on `:8443` and mTLS on `:4433` — both unprivileged, so the service
+  never needs root or `CAP_NET_BIND_SERVICE`;
+- pins `tls_client_ca` to the management CA, so the HTTPS listener actually
+  verifies client certificates;
+- writes `tls/api/certs/api-chain.pem` (leaf + issuing CA) and points
+  `tls_cert` at it, so a client that trusts only the root can verify the server;
+- installs the capability data tree and sets `capability_schemes` when
+  `--capability-schemes` is given. Without it, registration validation stays
+  disabled and the service logs a warning at startup.
+
+Configuration is discovered in this order: `./core.json`,
+`~/.config/varwof/core.json`, `/etc/varwof/core/core.json`. The previous name
+`pki.json` is still accepted in each of those locations.
+
+`deploy/varwof-core-backup.{service,timer}` run a daily database backup:
+
+```bash
+sudo install -m 0755 deploy/varwof-core-backup.sh /usr/local/bin/varwof-core-backup
+sudo install -m 0644 deploy/varwof-core-backup.service \
+                 deploy/varwof-core-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now varwof-core-backup.timer
+```
+
+Backups land in `/var/lib/varwof/backups` and are pruned after 90 days.
+
+
 ## Architecture
 
 ```mermaid

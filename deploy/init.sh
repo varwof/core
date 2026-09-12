@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # pki 首次部署引导脚本
-# Usage: pki-init /etc/varwof/core/pki.json
+# Usage: pki-init /etc/varwof/core/core.json
 # Runs as ExecStartPre in systemd; idempotent.
 set -euo pipefail
 
-CONFIG="${1:-/etc/varwof/core/pki.json}"
+CONFIG="${1:-/etc/varwof/core/core.json}"
 PKI="pki --config $CONFIG"
 
 # Extract paths from config using basic JSON parsing

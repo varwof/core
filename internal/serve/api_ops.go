@@ -86,6 +86,12 @@ type issueReq struct {
 	// the CA uses it to verify the DelegationAuthorization signature (C3). Defaults to
 	// the mTLS peer cert if its SPKI matches principal_uid.keyHash.
 	UserCertPEM string `json:"user_cert_pem,omitempty"`
+	// CSRPEM, when set, means the caller generated the key pair locally and
+	// sends only the CSR: the CA signs the requested public key and never sees
+	// a private key.  This is the recommended mode for agent-proxy issuance —
+	// it is also the only way a DA v2 agentKeyBinding (a hash over the agent
+	// SPKI) can match the key the certificate carries.
+	CSRPEM string `json:"csr_pem,omitempty"`
 	// AIC capabilities for agent-proxy profile
 	Capabilities []struct {
 		SchemeId     string `json:"scheme_id"`
@@ -128,6 +134,10 @@ type issueResp struct {
 	KeyPEM       string `json:"key_pem"`
 	CA           string `json:"ca"`
 	SPIFFEID     string `json:"spiffe_id,omitempty"`
+	// IssuerPEM is the issuing CA certificate, returned so callers can build
+	// the leaf's chain without a second round trip: only the leaf is written as
+	// the certificate itself, and the chain is assembled from it on demand.
+	IssuerPEM string `json:"issuer_pem,omitempty"`
 }
 
 // isManagementProfile reports whether the requested profile issues a
@@ -223,10 +233,39 @@ func (s *Server) apiIssueCert(w http.ResponseWriter, r *http.Request) {
 	if keyType == "" {
 		keyType = cfg.Defaults.KeyType
 	}
-	privKey, err := ca.GenerateKey(keyType)
-	if err != nil {
-		s.apiErr(w, r, http.StatusInternalServerError, "api.key_gen_failed", err.Error())
-		return
+	var (
+		privKey    crypto.Signer
+		subjectPub crypto.PublicKey
+		csrMode    = req.CSRPEM != ""
+	)
+	if csrMode {
+		csrBlock, _ := pem.Decode([]byte(req.CSRPEM))
+		if csrBlock == nil {
+			s.apiErr(w, r, http.StatusBadRequest, "api.invalid_csr", "failed to decode CSR PEM")
+			return
+		}
+		csr, cerr := x509.ParseCertificateRequest(csrBlock.Bytes)
+		if cerr != nil {
+			s.apiErr(w, r, http.StatusBadRequest, "api.invalid_csr", cerr.Error())
+			return
+		}
+		if cerr := csr.CheckSignature(); cerr != nil {
+			s.apiErr(w, r, http.StatusBadRequest, "api.invalid_csr_signature", cerr.Error())
+			return
+		}
+		if csr.Version != 0 {
+			s.apiErr(w, r, http.StatusBadRequest, "api.invalid_csr_version", fmt.Sprintf("unsupported CSR version %d", csr.Version))
+			return
+		}
+		subjectPub = csr.PublicKey
+	} else {
+		key, kerr := ca.GenerateKey(keyType)
+		if kerr != nil {
+			s.apiErr(w, r, http.StatusInternalServerError, "api.key_gen_failed", kerr.Error())
+			return
+		}
+		privKey = key
+		subjectPub = key.Public()
 	}
 	validity := req.Validity
 	if validity <= 0 {
@@ -238,7 +277,7 @@ func (s *Server) apiIssueCert(w http.ResponseWriter, r *http.Request) {
 		CAKey:               issuerKey,
 		CACert:              issuerCert,
 		CAName:              caName,
-		SubjectPubKey:       privKey.Public(),
+		SubjectPubKey:       subjectPub,
 		CommonName:          req.CN,
 		SANs:                splitSANs(req.SAN),
 		KeyType:             keyType,
@@ -689,10 +728,13 @@ func (s *Server) apiIssueCert(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditLog(r, "cert_issue", detail)
 	var keyPEM []byte
-	if req.KeyPassword != "" {
-		keyPEM, err = ca.EncryptPrivateKeyPEM(privKey, req.KeyPassword)
-	} else {
-		keyPEM, err = ca.KeyToPEM(privKey)
+	if !csrMode {
+		// CSR mode holds no private key, so nothing to return.
+		if req.KeyPassword != "" {
+			keyPEM, err = ca.EncryptPrivateKeyPEM(privKey, req.KeyPassword)
+		} else {
+			keyPEM, err = ca.KeyToPEM(privKey)
+		}
 	}
 	if err != nil {
 		s.apiErr(w, r, http.StatusInternalServerError, "api.key_pem_failed", err.Error())
@@ -705,6 +747,7 @@ func (s *Server) apiIssueCert(w http.ResponseWriter, r *http.Request) {
 		KeyPEM:       string(keyPEM),
 		CA:           caName,
 		SPIFFEID:     pki.ExtractSPIFFEIDFromCert(result.Cert),
+		IssuerPEM:    string(ca.CertToPEM(issuerCert.Raw)),
 	})
 }
 
@@ -1033,6 +1076,7 @@ func (s *Server) apiRenewCert(w http.ResponseWriter, r *http.Request, caName, se
 		CertPEM:      string(ca.CertToPEM(result.CertDER)),
 		KeyPEM:       string(keyPEM),
 		CA:           caName,
+		IssuerPEM:    string(ca.CertToPEM(issuerCert.Raw)),
 	})
 }
 

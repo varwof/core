@@ -1,0 +1,11 @@
+[Unit]
+Description=Varwof PKI Core daily database backup
+Documentation=https://github.com/varwof/core
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

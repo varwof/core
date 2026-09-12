@@ -7,7 +7,7 @@ ok()   { PASS=$((PASS+1)); echo "  ✅ $1"; }
 fail() { FAIL=$((FAIL+1)); echo "  ❌ $1"; }
 
 PKI=/usr/local/bin/core
-CFG=/etc/varwof/core/pki.json
+CFG=/etc/varwof/core/core.json
 KEYDIR=/etc/varwof/core/keys
 NSSDIR=/etc/varwof/core/nss
 TMP=$(mktemp -d /tmp/pki-verify-XXXX)

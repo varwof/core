@@ -57,9 +57,9 @@ func TestServeCapRegistryHookAllowsRegistered(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	// Registered capability: varwof/gateway:proxy:http
+	// Registered capability: varwof/gateway-v1:proxy:http
 	body, _ := agentProxyC3Body(t, caCert, caKey, "reg-agent", "reg-1",
-		[]ca.Capability{{SchemeId: "varwof/gateway", CapabilityId: "proxy:http"}}, 0, nil)
+		[]ca.Capability{{SchemeId: "varwof/gateway-v1", CapabilityId: "proxy:http"}}, 0, nil)
 
 	resp := authedPost(t, ts, "/api/v1/certs", "application/json", strings.NewReader(string(body)))
 	defer resp.Body.Close()

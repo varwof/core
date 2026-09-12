@@ -22,8 +22,8 @@ cp deploy/pki-backup.sh /usr/local/bin/pki-backup
 
 # 2. Configure
 mkdir -p /etc/varwof/core
-cp pki.json /etc/varwof/core/pki.json
-# Edit /etc/varwof/core/pki.json
+cp core.json /etc/varwof/core/core.json
+# Edit /etc/varwof/core/core.json
 
 # 3. Install the service
 cp deploy/pki.service /etc/systemd/system/pki.service
@@ -204,7 +204,7 @@ server {
 }
 ```
 
-Configure `pki.json` to listen on HTTP for intranet only:
+Configure `core.json` to listen on HTTP for intranet only:
 
 ```json
 {

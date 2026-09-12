@@ -264,6 +264,12 @@ paths:
               schema:
                 type: object
                 properties:
+                  csr_pem:
+                    type: string
+                    description: >-
+                      PKCS#10 CSR PEM. When set, the CA signs this public key and
+                      returns no private key (recommended mode; required for
+                      agent-proxy AIC issuance carrying a DA v2 agent key binding).
                   requests:
                     type: array
                     items:
@@ -1824,6 +1830,12 @@ components:
     IssueRequest:
       type: object
       properties:
+        csr_pem:
+          type: string
+          description: >-
+            PKCS#10 CSR PEM. When set, the CA signs this public key and returns
+            no private key (recommended mode; required for agent-proxy AIC
+            issuance carrying a DA v2 agent key binding).
         cn:
           type: string
           description: Common name (required)

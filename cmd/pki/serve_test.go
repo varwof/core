@@ -574,8 +574,8 @@ func TestRevocationCacheInvalidation(t *testing.T) {
 
 // TestDefaultRoutesPath is a regression test for an old bug: the routes.json default
 // path must be resolved based on the config file's directory, independent of the
-// config filename. The old implementation used strings.Replace to replace "pki.json",
-// which only worked for configs literally named pki.json — names like pki-bench-off.json
+// config filename. The old implementation used strings.Replace to replace "core.json",
+// which only worked for configs literally named core.json — names like pki-bench-off.json
 // would treat the config file itself as routes → empty rules → all 404.
 func TestDefaultRoutesPath(t *testing.T) {
 	cases := []struct {
@@ -583,10 +583,10 @@ func TestDefaultRoutesPath(t *testing.T) {
 		cfg  string
 		want string
 	}{
-		{"standard pki.json", "/etc/varwof/core/pki.json", "/etc/varwof/core/routes.json"},
+		{"standard core.json", "/etc/varwof/core/core.json", "/etc/varwof/core/routes.json"},
 		{"custom naming", "/tmp/pki-bench/pki-bench-off.json", "/tmp/pki-bench/routes.json"},
-		{"relative path", "conf/pki.json", "conf/routes.json"},
-		{"no directory", "pki.json", "routes.json"},
+		{"relative path", "conf/core.json", "conf/routes.json"},
+		{"no directory", "core.json", "routes.json"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

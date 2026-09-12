@@ -1,0 +1,29 @@
+# varwof-core-backup — database backup unit
+#
+# Install:
+#   sudo install -m 0755 deploy/varwof-core-backup.sh /usr/local/bin/varwof-core-backup
+#   sudo install -m 0644 deploy/varwof-core-backup.service \
+#                    deploy/varwof-core-backup.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now varwof-core-backup.timer
+#
+# Backups land in /var/lib/varwof/backups and are pruned after 90 days.
+
+[Unit]
+Description=Varwof PKI Core database backup
+Documentation=https://github.com/varwof/core
+After=varwof-core.service
+
+[Service]
+Type=oneshot
+User=varwof
+Group=varwof
+WorkingDirectory=/etc/varwof/core
+ExecStart=/usr/local/bin/varwof-core-backup
+# The PKI tree is writable here because SQLite needs the database and its WAL
+# to take a consistent backup while the service is running.
+ReadWritePaths=/etc/varwof/core /var/lib/varwof
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true

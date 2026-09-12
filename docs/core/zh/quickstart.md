@@ -34,10 +34,10 @@ varwof version
 ## 生成配置
 
 ```bash
-varwof init-config > pki.json
+varwof init-config > core.json
 ```
 
-编辑 `pki.json` 以设置组织名称、域名和数据库路径。默认数据库为 SQLite，路径为 `/etc/varwof/core/pki.db`。
+编辑 `core.json` 以设置组织名称、域名和数据库路径。默认数据库为 SQLite，路径为 `/etc/varwof/core/pki.db`。
 
 需要修改的关键字段：
 
@@ -87,7 +87,7 @@ varwof ca init \
 ## 启动服务器
 
 ```bash
-varwof serve --config pki.json
+varwof serve --config core.json
 ```
 
 服务器默认在 `:8443` 上启动。验证方式：

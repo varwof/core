@@ -4,13 +4,13 @@ The configuration file is a single JSON document loaded at startup.
 
 Default locations (searched in order):
 1. `--config <path>` (CLI flag, highest priority)
-2. `./pki.json` (current directory)
-3. `~/.config/pki/pki.json` (user config)
-4. `/etc/varwof/core/pki.json` (system-wide)
+2. `./core.json` (current directory)
+3. `~/.config/pki/core.json` (user config)
+4. `/etc/varwof/core/core.json` (system-wide)
 
 Generate a sample:
 ```bash
-varwof init-config > pki.json
+varwof init-config > core.json
 ```
 
 ---

@@ -98,7 +98,7 @@ run "openssl crl verify"            openssl crl -in "$TMPDIR/issuing.crl" -CAfil
 run "openssl crl revoked count"     test "$(openssl crl -in "$TMPDIR/issuing2.crl" -text -noout 2>/dev/null | grep -c 'Serial Number')" -ge 1
 
 # --- OCSP / TSA (start varwof serve, test, stop) ---
-sudo varwof serve --config /etc/varwof/core/pki.json &>/tmp/pki-smoke-server.log &
+sudo varwof serve --config /etc/varwof/core/core.json &>/tmp/pki-smoke-server.log &
 PKI_PID=$!; CLEANUP_PID=$PKI_PID
 for i in $(seq 1 10); do
   if nc -z 127.0.0.1 4430 2>/dev/null; then break; fi

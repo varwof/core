@@ -1,0 +1,15 @@
+{
+  "db": "/etc/varwof/core/pki.db",
+  "authorization_file": "/etc/varwof/core/authz.json",
+  "defaults": {
+    "ca": "Varwof People CA",
+    "profile": "tls-server"
+  },
+  "serve": {
+    "addr": ":8443",
+    "tls_addr": ":4433",
+    "tls_cert": "/etc/varwof/core/tls/api/certs/api-chain.pem",
+    "tls_key": "/etc/varwof/core/tls/api/private/api.key",
+    "tls_client_ca": "/etc/varwof/core/management/certs/ca.pem"
+  }
+}

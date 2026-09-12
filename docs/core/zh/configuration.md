@@ -4,13 +4,13 @@
 
 默认位置（按顺序搜索）：
 1. `--config <path>`（CLI 标志，最高优先级）
-2. `./pki.json`（当前目录）
-3. `~/.config/pki/pki.json`（用户配置）
-4. `/etc/varwof/core/pki.json`（系统级）
+2. `./core.json`（当前目录）
+3. `~/.config/pki/core.json`（用户配置）
+4. `/etc/varwof/core/core.json`（系统级）
 
 生成示例：
 ```bash
-varwof init-config > pki.json
+varwof init-config > core.json
 ```
 
 ---

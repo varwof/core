@@ -23,7 +23,7 @@ type Policy struct {
 	OUMapping         map[string]string    `json:"ou_mapping"`
 	GatewayNamespaces map[string]GatewayNS `json:"gateway_namespaces"`
 	// CapabilityParameters is the parameter defaults map derived by gen-authz from capability.json,
-	// keyed by "scheme:capability_id" (e.g. "varwof/core:cert:issue").
+	// keyed by "scheme:capability_id" (e.g. "varwof/core-v1:cert:issue").
 	// Used at runtime to validate whether AIC/PA declared parameters are within bounds.
 	CapabilityParameters map[string]map[string]any `json:"capability_parameters,omitempty"`
 }

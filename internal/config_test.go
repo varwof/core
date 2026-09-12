@@ -475,8 +475,8 @@ func TestDefaultConfigPath(t *testing.T) {
 	if path == "" {
 		t.Fatal("DefaultConfigPath should not be empty")
 	}
-	// On Linux, should return /etc/varwof/core/pki.json
-	if path != "/etc/varwof/core/pki.json" {
+	// On Linux, should return /etc/varwof/core/core.json
+	if path != "/etc/varwof/core/core.json" {
 		t.Logf("DefaultConfigPath = %q (platform-specific)", path)
 	}
 }
@@ -489,7 +489,7 @@ func TestSearchConfigPathNotFound(t *testing.T) {
 
 func TestSearchConfigPathFound(t *testing.T) {
 	dir := t.TempDir()
-	candidate := filepath.Join(dir, "pki.json")
+	candidate := filepath.Join(dir, "core.json")
 	if err := os.WriteFile(candidate, []byte("{}"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -500,8 +500,8 @@ func TestSearchConfigPathFound(t *testing.T) {
 	os.Chdir(dir)
 
 	path := SearchConfigPath()
-	if path != "pki.json" {
-		t.Fatalf("expected pki.json, got %q", path)
+	if path != "core.json" {
+		t.Fatalf("expected core.json, got %q", path)
 	}
 }
 
@@ -782,13 +782,13 @@ func TestDefaultConfigPathWindows(t *testing.T) {
 	}
 	// Set PROGRAMDATA → preferred
 	t.Setenv("PROGRAMDATA", "C:\\ProgramData")
-	if got := DefaultConfigPath(); got != filepath.Join("C:\\ProgramData", "varwof", "core", "pki.json") {
+	if got := DefaultConfigPath(); got != filepath.Join("C:\\ProgramData", "varwof", "core", "core.json") {
 		t.Fatalf("with programdata: %q", got)
 	}
 	// Clear PROGRAMDATA → APPDATA
 	t.Setenv("PROGRAMDATA", "")
 	t.Setenv("APPDATA", "C:\\Users\\x\\AppData\\Roaming")
-	if got := DefaultConfigPath(); got != filepath.Join("C:\\Users\\x\\AppData\\Roaming", "varwof", "core", "pki.json") {
+	if got := DefaultConfigPath(); got != filepath.Join("C:\\Users\\x\\AppData\\Roaming", "varwof", "core", "core.json") {
 		t.Fatalf("with appdata: %q", got)
 	}
 }

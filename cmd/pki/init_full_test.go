@@ -21,7 +21,7 @@ func TestCmdInitFullInitialCRL(t *testing.T) {
 		"--org", "TestCorp",
 		"--domain", "test.varwof.com",
 		"--out-dir", dir,
-		"--config-out", filepath.Join(dir, "pki.json"),
+		"--config-out", filepath.Join(dir, "core.json"),
 		"--default-key-type", "ecdsa-p256",
 	})
 	if err != nil {
@@ -62,14 +62,14 @@ func TestCmdInitFullConfigOrg(t *testing.T) {
 		"--org", "TestCorp",
 		"--domain", "test.varwof.com",
 		"--out-dir", dir,
-		"--config-out", filepath.Join(dir, "pki.json"),
+		"--config-out", filepath.Join(dir, "core.json"),
 		"--default-key-type", "ecdsa-p256",
 	})
 	if err != nil {
 		t.Fatalf("cmdInitFull: %v", err)
 	}
 
-	loaded, err := internal.LoadConfig(filepath.Join(dir, "pki.json"))
+	loaded, err := internal.LoadConfig(filepath.Join(dir, "core.json"))
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestCmdInitFullConfigOrg(t *testing.T) {
 // TestCmdInitFullSuperadmin verifies the bootstrap closed loop:
 //   - Default issuance of m-superadmin certificate
 //   - Certificate carries full-function PrincipalAuthorization grants (cert-first bootstrap dependency)
-//   - Generates authz.json and references authorization_file in pki.json
+//   - Generates authz.json and references authorization_file in core.json
 func TestCmdInitFullSuperadmin(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &internal.Config{}
@@ -107,7 +107,7 @@ func TestCmdInitFullSuperadmin(t *testing.T) {
 		"--org", "TestCorp",
 		"--domain", "test.varwof.com",
 		"--out-dir", dir,
-		"--config-out", filepath.Join(dir, "pki.json"),
+		"--config-out", filepath.Join(dir, "core.json"),
 		"--default-key-type", "ecdsa-p256",
 	})
 	if err != nil {
@@ -166,7 +166,7 @@ func TestCmdInitFullSuperadmin(t *testing.T) {
 	if _, err := os.Stat(authzPath); err != nil {
 		t.Fatalf("authz.json not generated: %v", err)
 	}
-	loaded, err := internal.LoadConfig(filepath.Join(dir, "pki.json"))
+	loaded, err := internal.LoadConfig(filepath.Join(dir, "core.json"))
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestCmdInitFullAdminNamesSuperadmin(t *testing.T) {
 		"--org", "TestCorp",
 		"--domain", "test.varwof.com",
 		"--out-dir", dir,
-		"--config-out", filepath.Join(dir, "pki.json"),
+		"--config-out", filepath.Join(dir, "core.json"),
 		"--default-key-type", "ecdsa-p256",
 		"--admin-names", "张三(superadmin)",
 	})

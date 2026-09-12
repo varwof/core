@@ -43,7 +43,7 @@ note() { printf '\033[1;36m%s\033[0m\n' "$*"; }
 
 # ---------- Environment check ----------
 [ -x "$PKI_CLIENT" ] || { echo "client not found: $PKI_CLIENT"; exit 2; }
-[ -f "$SMOKE_DIR/pki.json" ] || { echo "smoke dir not found: $SMOKE_DIR"; exit 2; }
+[ -f "$SMOKE_DIR/core.json" ] || { echo "smoke dir not found: $SMOKE_DIR"; exit 2; }
 
 CERT="$SMOKE_DIR/sa.pem"
 KEY="$SMOKE_DIR/sa.key"

@@ -16,7 +16,7 @@ KEEP=false
 
 # Temp test environment
 BASE=$(mktemp -d /tmp/varwof-smoke-XXXX)
-CFG="$BASE/pki.json"
+CFG="$BASE/core.json"
 KEYDIR="$BASE/keys"
 TMP="$BASE/test-output"
 mkdir -p "$TMP"

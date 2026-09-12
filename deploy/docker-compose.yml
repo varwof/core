@@ -10,7 +10,7 @@ services:
       - "4433:4433"   # HTTPS API
     volumes:
       - pki-data:/var/lib/pki
-      - ./pki.json:/etc/varwof/core/pki.json:ro
+      - ./core.json:/etc/varwof/core/core.json:ro
     environment:
       - TZ=Asia/Shanghai
     restart: unless-stopped

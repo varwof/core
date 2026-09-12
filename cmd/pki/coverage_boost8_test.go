@@ -15,7 +15,7 @@ import (
 
 func TestPollConfigTickerWithReload(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "pki.json")
+	cfgPath := filepath.Join(dir, "core.json")
 	if err := os.WriteFile(cfgPath, []byte("{}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}

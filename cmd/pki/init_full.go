@@ -64,6 +64,7 @@ func cmdInitFull(cfg *internal.Config, args []string) error {
 	adminNames := fs.String("admin-names", "", "Admin real names: John(superadmin),Jane(operator)...")
 	adminScope := fs.String("admin-scope", "", "CA scope embedded in all management/role certificates (e.g. '*' for full tree). Required for cert-first auth in enterprise permission mode; empty keeps current backward-compatible behavior (scope-less certs, only usable in simple mode).")
 	skipServiceCerts := fs.Bool("skip-service-certs", false, "Skip automatic service certificate issuance")
+	capSchemes := fs.String("capability-schemes", "", "Capability schemes data tree to install into the deployment; sets capability_schemes in the generated config")
 	authzFile := fs.String("authorization-file", "", "Path to authz.json policy (default: write built-in authz.json to --out-dir)")
 	fs.Parse(args)
 	authzPath := *authzFile
@@ -302,11 +303,45 @@ func cmdInitFull(cfg *internal.Config, args []string) error {
 		}
 	}
 
+	// ---- TLS chain for the API listener ----
+	// The leaf alone is not enough: a client that trusts only the root cannot
+	// build the chain, so write leaf + issuing CA next to it and point the
+	// generated config at the chain file.
+	apiCert := filepath.Join(*baseDir, "tls", "api", "certs", "api.pem")
+	apiChain := filepath.Join(*baseDir, "tls", "api", "certs", "api-chain.pem")
+	if _, err := os.Stat(apiCert); err == nil {
+		leaf, err := os.ReadFile(apiCert)
+		if err != nil {
+			return fmt.Errorf("read api cert: %w", err)
+		}
+		issuer, err := os.ReadFile(filepath.Join(*baseDir, "tls", "certs", "ca.pem"))
+		if err != nil {
+			return fmt.Errorf("read tls ca: %w", err)
+		}
+		if err := os.WriteFile(apiChain, append(append([]byte{}, leaf...), issuer...), 0644); err != nil {
+			return fmt.Errorf("write api chain: %w", err)
+		}
+		fmt.Println("  TLS chain:", apiChain)
+	}
+
+	// ---- Capability schemes (optional) ----
+	// The capability data tree lives in a separate repository (varwof/capability);
+	// when the operator points at a copy of it, install it next to the config and
+	// wire capability_schemes so registration validation is active.
+	capSchemesDir := ""
+	if *capSchemes != "" {
+		capSchemesDir = filepath.Join(*baseDir, "capability_schemes")
+		if err := copyTree(*capSchemes, capSchemesDir); err != nil {
+			return fmt.Errorf("install capability schemes: %w", err)
+		}
+		fmt.Println("  capability schemes:", capSchemesDir)
+	}
+
 	// ---- Generate Config ----
 	if *configOut == "" {
-		*configOut = filepath.Join(*baseDir, "pki.json")
+		*configOut = filepath.Join(*baseDir, "core.json")
 	}
-	if err := generateConfig(*baseDir, *configOut, *domain, *org, authzPath); err != nil {
+	if err := generateConfig(*baseDir, *configOut, *domain, *org, authzPath, capSchemesDir); err != nil {
 		return fmt.Errorf("generate config: %w", err)
 	}
 	fmt.Println("  config file:", *configOut)
@@ -378,7 +413,7 @@ func cmdInitFull(cfg *internal.Config, args []string) error {
 	if *encPassword != "" {
 		fmt.Println()
 		fmt.Println("  ⚠ Keys encrypted with --encrypt-keys.")
-		fmt.Println("  Set PKI_KEY_PASSWORD env var or add password to each CA in pki.json")
+		fmt.Println("  Set PKI_KEY_PASSWORD env var or add password to each CA in core.json")
 		fmt.Println("  before running pki serve.")
 		fmt.Println("    export PKI_KEY_PASSWORD=" + *encPassword)
 		fmt.Println("    cd " + *baseDir + " && pki serve")
@@ -445,8 +480,8 @@ func issueServiceCert(database *db.DB, cfg *internal.Config, baseDir string, org
 	return os.WriteFile(keyPath, pemEncode("PRIVATE KEY", keyDER), 0600)
 }
 
-// generateConfig generates a ready-to-use pki.json configuration file.
-func generateConfig(baseDir, configPath, domain, org, authzPath string) error {
+// generateConfig generates a ready-to-use core.json configuration file.
+func generateConfig(baseDir, configPath, domain, org, authzPath, capSchemesDir string) error {
 	absBase, _ := filepath.Abs(baseDir)
 	cfg := map[string]any{
 		"db":                 filepath.Join(absBase, "pki.db"),
@@ -460,11 +495,22 @@ func generateConfig(baseDir, configPath, domain, org, authzPath string) error {
 			"ocsp_url":   "http://ocsp." + domain + "/ocsp",
 			"issuer_url": "http://" + domain + "/pki",
 		},
+		// Ports chosen so the service can run unprivileged: 8443 stays HTTP
+		// (TSA/OCSP/Web/API), 4433 is the mTLS listener.  tls_client_ca pins the
+		// management CA, without it the HTTPS listener would accept any client
+		// certificate.
 		"serve": map[string]any{
-			"addr":     ":443",
-			"api_addr": "127.0.0.1:9081",
-			"tls_cert": filepath.Join(absBase, "tls", "api", "certs", "api.pem"),
-			"tls_key":  filepath.Join(absBase, "tls", "api", "private", "api.key"),
+			"addr":          ":8443",
+			"tls_addr":      ":4433",
+			"api_addr":      "127.0.0.1:9081",
+			"tls_cert":      filepath.Join(absBase, "tls", "api", "certs", "api.pem"),
+			"tls_chain":     filepath.Join(absBase, "tls", "certs", "ca.pem"),
+			"tls_key":       filepath.Join(absBase, "tls", "api", "private", "api.key"),
+			"tls_client_ca": filepath.Join(absBase, "management", "certs", "ca.pem"),
+			// DA freshness window: how long after the principal signs a DA the
+			// agent may still redeem it at the CA.  Written out explicitly so
+			// the value is visible rather than inherited.
+			"da_max_timestamp_skew": "1m",
 		},
 		"ca_defaults": map[string]any{
 			"ocsp_url":   "http://ocsp." + domain + "/ocsp",
@@ -532,11 +578,37 @@ func generateConfig(baseDir, configPath, domain, org, authzPath string) error {
 			"ca":       org + " TLS CA",
 		},
 	}
+	if capSchemesDir != "" {
+		cfg["capability_schemes"] = capSchemesDir
+	}
+
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(configPath, data, 0644)
+}
+
+// copyTree recursively copies src into dst (files keep their mode).
+func copyTree(src, dst string) error {
+	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, 0755)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, info.Mode().Perm())
+	})
 }
 
 // subDisplayName returns the display name for a sub-CA.

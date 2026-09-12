@@ -46,7 +46,7 @@ func TestRunCmdDispatch(t *testing.T) {
 
 func TestRunCmdWithConfig(t *testing.T) {
 	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "pki.json")
+	cfgPath := filepath.Join(dir, "core.json")
 	if err := os.WriteFile(cfgPath, []byte("{}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestReloadConfigNowWithMuxesErrors(t *testing.T) {
 	reloadConfigNowWithMuxes(bad, nil, nil)
 
 	// valid JSON but no TSA/OCSP signers → loadTSAConfig fails, returns early (muxes nil, no panic)
-	good := filepath.Join(dir, "pki.json")
+	good := filepath.Join(dir, "core.json")
 	os.WriteFile(good, []byte("{}\n"), 0600)
 	reloadConfigNowWithMuxes(good, nil, nil)
 }

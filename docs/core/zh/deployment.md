@@ -22,8 +22,8 @@ cp deploy/pki-backup.sh /usr/local/bin/pki-backup
 
 # 2. 配置
 mkdir -p /etc/varwof/core
-cp pki.json /etc/varwof/core/pki.json
-# 编辑 /etc/varwof/core/pki.json
+cp core.json /etc/varwof/core/core.json
+# 编辑 /etc/varwof/core/core.json
 
 # 3. 安装服务
 cp deploy/pki.service /etc/systemd/system/pki.service
@@ -204,7 +204,7 @@ server {
 }
 ```
 
-配置 `pki.json` 仅在内网上监听 HTTP：
+配置 `core.json` 仅在内网上监听 HTTP：
 
 ```json
 {

@@ -84,7 +84,7 @@ func TestCmdInitFullEnterprise(t *testing.T) {
 		"--skip-service-certs",
 		"--default-key-type", "ecdsa-p256",
 		"--out-dir", dir,
-		"--config-out", filepath.Join(dir, "pki.json"),
+		"--config-out", filepath.Join(dir, "core.json"),
 	})
 	if err != nil {
 		t.Fatalf("cmdInitFull enterprise: %v", err)
@@ -92,8 +92,8 @@ func TestCmdInitFullEnterprise(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "policy", "certs", "ca.pem")); err != nil {
 		t.Fatal("policy CA not created")
 	}
-	if _, err := os.Stat(filepath.Join(dir, "pki.json")); err != nil {
-		t.Fatal("pki.json not created")
+	if _, err := os.Stat(filepath.Join(dir, "core.json")); err != nil {
+		t.Fatal("core.json not created")
 	}
 
 	// Re-run on the same directory: root/policy/subs all exist → skip branches.
@@ -103,7 +103,7 @@ func TestCmdInitFullEnterprise(t *testing.T) {
 		"--skip-service-certs",
 		"--default-key-type", "ecdsa-p256",
 		"--out-dir", dir,
-		"--config-out", filepath.Join(dir, "pki.json"),
+		"--config-out", filepath.Join(dir, "core.json"),
 	})
 	if err != nil {
 		t.Fatalf("cmdInitFull re-run: %v", err)
@@ -136,7 +136,7 @@ func TestCmdInitFullImportRoot(t *testing.T) {
 		"--skip-service-certs",
 		"--default-key-type", "ecdsa-p256",
 		"--out-dir", dir,
-		"--config-out", filepath.Join(dir, "pki.json"),
+		"--config-out", filepath.Join(dir, "core.json"),
 	})
 	if err != nil {
 		t.Fatalf("cmdInitFull import-root: %v", err)
@@ -303,7 +303,7 @@ func TestStartServersTLSAndOptions(t *testing.T) {
 	cfg.RateLimit = internal.RateLimitConfig{Enabled: internal.BoolPtr(true), Rate: 100, Burst: 20}
 
 	savedPath := configPath
-	configPath = filepath.Join(t.TempDir(), "pki.json")
+	configPath = filepath.Join(t.TempDir(), "core.json")
 	defer func() { configPath = savedPath }()
 
 	database, err := db.Open(cfg.DB)
@@ -352,7 +352,7 @@ func TestReloadConfigNowWithMuxesRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "pki.json")
+	path := filepath.Join(dir, "core.json")
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -410,7 +410,7 @@ func TestReloadKeepEngineOnSameDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "pki.json")
+	path := filepath.Join(dir, "core.json")
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -478,7 +478,7 @@ func TestReloadRebuildsEngineOnChangedDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "pki.json")
+	path := filepath.Join(dir, "core.json")
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}

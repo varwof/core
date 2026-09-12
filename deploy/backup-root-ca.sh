@@ -50,4 +50,4 @@ shred -u "$SRC"
 echo "源文件已安全删除: $SRC"
 
 # Remove from config to prevent accidental use
-echo "请手动从 /etc/varwof/core/pki.json 移除或注释掉 Root CA 配置(可选)"
+echo "请手动从 /etc/varwof/core/core.json 移除或注释掉 Root CA 配置(可选)"

@@ -306,7 +306,7 @@ func TestSampleConfigPath(t *testing.T) {
 	if path == "" {
 		t.Fatal("expected non-empty path")
 	}
-	if !strings.HasSuffix(path, "pki.json") {
+	if !strings.HasSuffix(path, "core.json") {
 		t.Fatalf("expected goca.json, got %q", path)
 	}
 }

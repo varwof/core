@@ -42,6 +42,52 @@ varwof issue --cn server.example.com --san "DNS:server.example.com,IP:10.0.0.1" 
 go build -o /usr/local/bin/varwof ./cmd/pki/
 ```
 
+## 部署（systemd）
+
+`deploy/varwof-core.service` 是可直接使用的单元文件，前提是 PKI 目录位于
+`/etc/varwof/core`，服务以 `varwof` 用户运行。
+
+```bash
+go build -o /usr/local/bin/varwof ./cmd/pki
+
+sudo useradd --system --home /etc/varwof --shell /usr/sbin/nologin varwof   # 如不存在
+sudo mkdir -p /etc/varwof/core
+sudo varwof init-full --out-dir /etc/varwof/core \
+    --root "Varwof Root CA" --org Varwof --domain example.com \
+    --capability-schemes /path/to/capability/data
+sudo chown -R varwof:varwof /etc/varwof
+
+sudo install -m 0644 deploy/varwof-core.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now varwof-core
+```
+
+`init-full` 会生成完整目录树，其中包括配置文件 `/etc/varwof/core/core.json`
+（按组件命名，与 `/etc/nginx/nginx.conf` 同惯例）和 `authz.json`。它同时会：
+
+- 在 `:8443` 起 HTTP、`:4433` 起 mTLS —— 都是非特权端口，服务因此不需要 root
+  或 `CAP_NET_BIND_SERVICE`；
+- 把 `tls_client_ca` 固定为 Management CA，否则 HTTPS 监听不会校验客户端证书；
+- 写出 `tls/api/certs/api-chain.pem`（叶子 + 签发 CA）并让 `tls_cert` 指向它，
+  这样只信任根的客户端才能验过服务端证书；
+- 传入 `--capability-schemes` 时会把能力数据树安装到部署目录并写入
+  `capability_schemes`；不传则该校验保持关闭，启动时会打印警告。
+
+配置查找顺序：`./core.json`、`~/.config/varwof/core.json`、
+`/etc/varwof/core/core.json`。旧名 `pki.json` 在上述位置仍然兼容。
+
+`deploy/varwof-core-backup.{service,timer}` 提供每日数据库备份：
+
+```bash
+sudo install -m 0755 deploy/varwof-core-backup.sh /usr/local/bin/varwof-core-backup
+sudo install -m 0644 deploy/varwof-core-backup.service \
+                 deploy/varwof-core-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now varwof-core-backup.timer
+```
+
+备份写入 `/var/lib/varwof/backups`，超过 90 天自动清理。
+
+
 ## 文档
 
 | 文档 | 链接 |

@@ -771,7 +771,7 @@ func loadPolicyWithSigning(cfg *internal.Config, path string) (*auth.Policy, err
 // defaultRoutesPath returns the default route rules file path in the directory
 // of configPath. The rules file is always named routes.json regardless of the
 // config file name (the historical implementation used strings.Replace to swap
-// "pki.json", which only worked for configs literally named pki.json; other
+// "core.json", which only worked for configs literally named core.json; other
 // names caused the config file itself to be parsed as routes, resulting in all 404s).
 func defaultRoutesPath(configPath string) string {
 	return filepath.Join(filepath.Dir(configPath), "routes.json")
@@ -978,7 +978,7 @@ func startServers(cfg *internal.Config, database *db.DB) error {
 	}()
 
 	if cfg.Serve.TLSAddr != "" && cfg.Serve.TLSCert != "" && cfg.Serve.TLSKey != "" {
-		tlsCert, err := tls.LoadX509KeyPair(cfg.Serve.TLSCert, cfg.Serve.TLSKey)
+		tlsCert, err := loadServerCertificate(cfg.Serve.TLSCert, cfg.Serve.TLSChain, cfg.Serve.TLSKey)
 		if err != nil {
 			slog.Error("serve: load TLS cert", "error", err)
 			return fmt.Errorf("load TLS cert: %w", err)
@@ -1019,7 +1019,10 @@ func startServers(cfg *internal.Config, database *db.DB) error {
 		tlsSrv := tlsServer
 		go func() {
 			slog.Info("serve: https (TSA+OCSP+Web+API)", "addr", tlsSrv.Addr)
-			if err := tlsSrv.ListenAndServeTLS(cfg.Serve.TLSCert, cfg.Serve.TLSKey); err != nil && err != http.ErrServerClosed {
+			// Empty file arguments: TLSConfig.Certificates already holds the
+			// assembled leaf+chain; passing the paths would make
+			// ListenAndServeTLS reload (and overwrite) it with the leaf alone.
+			if err := tlsSrv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
 				slog.Error("serve: https error", "error", err)
 			}
 		}()
@@ -1282,4 +1285,27 @@ func parseBasicAuth(auth string) (username, password string, ok bool) {
 		return "", "", false
 	}
 	return cs[:s], cs[s+1:], true
+}
+
+// loadServerCertificate loads the TLS server key pair.  When chainFile is set,
+// its PEM blocks are appended to the leaf so the handshake presents the full
+// chain; the leaf file itself stays a pure leaf, so it can still be used on its
+// own (pinning, inspection, clients that do not want a chain).
+func loadServerCertificate(certFile, chainFile, keyFile string) (tls.Certificate, error) {
+	certPEM, err := os.ReadFile(certFile)
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("read tls_cert: %w", err)
+	}
+	keyPEM, err := os.ReadFile(keyFile)
+	if err != nil {
+		return tls.Certificate{}, fmt.Errorf("read tls_key: %w", err)
+	}
+	if chainFile != "" {
+		chainPEM, err := os.ReadFile(chainFile)
+		if err != nil {
+			return tls.Certificate{}, fmt.Errorf("read tls_chain: %w", err)
+		}
+		certPEM = append(certPEM, chainPEM...)
+	}
+	return tls.X509KeyPair(certPEM, keyPEM)
 }

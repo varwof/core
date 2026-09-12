@@ -261,7 +261,7 @@ varwof recover --serial <serial> --ca "My CA" --admin-key admin.key --out recove
 Start all PKI services (TSA + OCSP + Web + API).
 
 ```bash
-varwof serve --config pki.json
+varwof serve --config core.json
 ```
 
 | Flag | Description |

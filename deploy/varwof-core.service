@@ -1,0 +1,44 @@
+# varwof-core — systemd unit
+#
+# Install:
+#   go build -o /usr/local/bin/varwof ./cmd/pki
+#
+#   sudo mkdir -p /etc/varwof/core
+#   sudo varwof init-full --out-dir /etc/varwof/core \
+#        --root "Varwof Root CA" --org Varwof --domain example.com \
+#        --capability-schemes /path/to/capability/data
+#   sudo chown -R varwof:varwof /etc/varwof
+#
+#   sudo install -m 0644 deploy/varwof-core.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now varwof-core
+#
+# init-full writes /etc/varwof/core/core.json and the CA tree.  The listener
+# ports (HTTP 8443, mTLS 4433, CRL 8081) are deliberately unprivileged so the
+# service does not need root or CAP_NET_BIND_SERVICE.
+
+[Unit]
+Description=Varwof PKI Core (CA / OCSP / TSA / API)
+Documentation=https://github.com/varwof/core
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=varwof
+Group=varwof
+WorkingDirectory=/etc/varwof/core
+ExecStart=/usr/local/bin/varwof serve
+Restart=on-failure
+RestartSec=3
+
+# Hardening.  DynamicUser is deliberately not used: the CA tree has to stay at
+# a stable, operator-managed path.  ReadWritePaths covers the database, CRLs and
+# the audit log; ProtectHome keeps /home out of reach.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/etc/varwof/core
+
+[Install]
+WantedBy=multi-user.target

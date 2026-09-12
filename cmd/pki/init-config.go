@@ -68,10 +68,10 @@ func sampleConfigPath() string {
 	switch runtime.GOOS {
 	case "windows":
 		if pg := os.Getenv("PROGRAMDATA"); pg != "" {
-			return filepath.Join(pg, "varwof", "core", "pki.json")
+			return filepath.Join(pg, "varwof", "core", "core.json")
 		}
-		return filepath.Join(os.Getenv("APPDATA"), "varwof", "core", "pki.json")
+		return filepath.Join(os.Getenv("APPDATA"), "varwof", "core", "core.json")
 	default:
-		return "/etc/varwof/core/pki.json"
+		return "/etc/varwof/core/core.json"
 	}
 }

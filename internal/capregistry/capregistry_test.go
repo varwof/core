@@ -19,11 +19,11 @@ func TestLoadEmbeddedAndValidate(t *testing.T) {
 		t.Fatal("expected enabled")
 	}
 	// Valid capability
-	if err := cr.ValidateCapability("varwof/core:cert:issue"); err != nil {
+	if err := cr.ValidateCapability("varwof/core-v1:cert:issue"); err != nil {
 		t.Errorf("valid capability rejected: %v", err)
 	}
 	// Invalid capability
-	err := cr.ValidateCapability("varwof/core:no:such")
+	err := cr.ValidateCapability("varwof/core-v1:no:such")
 	if err == nil {
 		t.Error("expected error for unknown capability")
 	}
@@ -44,14 +44,14 @@ func TestValidateAICCapabilities(t *testing.T) {
 	}
 	// All valid
 	caps := []pki.Capability{
-		{SchemeId: "varwof/core", CapabilityId: "cert:issue"},
-		{SchemeId: "varwof/core", CapabilityId: "ca:list"},
+		{SchemeId: "varwof/core-v1", CapabilityId: "cert:issue"},
+		{SchemeId: "varwof/core-v1", CapabilityId: "ca:list"},
 	}
 	if err := cr.ValidateAICCapabilities(caps); err != nil {
 		t.Errorf("valid AIC caps rejected: %v", err)
 	}
 	// Contains an invalid capability
-	caps = append(caps, pki.Capability{SchemeId: "varwof/core", CapabilityId: "no:such"})
+	caps = append(caps, pki.Capability{SchemeId: "varwof/core-v1", CapabilityId: "no:such"})
 	err := cr.ValidateAICCapabilities(caps)
 	if err == nil {
 		t.Error("expected error for invalid AIC cap")
@@ -64,7 +64,7 @@ func TestValidateAICCapabilities(t *testing.T) {
 func TestNilSafety(t *testing.T) {
 	cr := New() // Not loaded
 	// nil safe: should not block
-	if err := cr.ValidateCapability("varwof/core:cert:issue"); err != nil {
+	if err := cr.ValidateCapability("varwof/core-v1:cert:issue"); err != nil {
 		t.Errorf("nil registry should not error: %v", err)
 	}
 	if err := cr.ValidateAICCapabilities(nil); err != nil {
@@ -84,7 +84,7 @@ func TestLoadAndSetOverride(t *testing.T) {
 	if err := cr.LoadAndSet("../../data/capability"); err != nil {
 		t.Fatalf("reload: %v", err)
 	}
-	if err := cr.ValidateCapability("varwof/gateway:proxy:http"); err != nil {
+	if err := cr.ValidateCapability("varwof/gateway-v1:proxy:http"); err != nil {
 		t.Errorf("gateway capability not loaded: %v", err)
 	}
 }
@@ -94,10 +94,10 @@ func TestValidateClaim(t *testing.T) {
 	if err := cr.LoadAndSet("../../data/capability"); err != nil {
 		t.Fatalf("LoadAndSet: %v", err)
 	}
-	if err := cr.ValidateClaim("varwof/core", "cert:issue"); err != nil {
+	if err := cr.ValidateClaim("varwof/core-v1", "cert:issue"); err != nil {
 		t.Errorf("valid claim rejected: %v", err)
 	}
-	if err := cr.ValidateClaim("varwof/core", "no:such"); err == nil {
+	if err := cr.ValidateClaim("varwof/core-v1", "no:such"); err == nil {
 		t.Error("expected error for unknown claim capability")
 	}
 }

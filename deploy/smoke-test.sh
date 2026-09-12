@@ -8,7 +8,7 @@ ok()   { OK=$((OK+1)); echo "  ✅ $1"; }
 fail() { echo "  ❌ $1"; FAIL=$((FAIL+1)); }
 
 PKI=/usr/local/bin/core
-CFG=/etc/varwof/core/pki.json
+CFG=/etc/varwof/core/core.json
 KC=/etc/varwof/core/keys
 AGENT="-sk --cert $KC/agent.pem --key $KC/agent.key"
 API="https://127.0.0.1:4433"

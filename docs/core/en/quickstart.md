@@ -34,10 +34,10 @@ varwof version
 ## Generate Configuration
 
 ```bash
-varwof init-config > pki.json
+varwof init-config > core.json
 ```
 
-Edit `pki.json` to set your organization name, domain, and database path. The default database is SQLite at `/etc/varwof/core/pki.db`.
+Edit `core.json` to set your organization name, domain, and database path. The default database is SQLite at `/etc/varwof/core/pki.db`.
 
 Key fields to change:
 
@@ -87,7 +87,7 @@ varwof ca init \
 ## Start the Server
 
 ```bash
-varwof serve --config pki.json
+varwof serve --config core.json
 ```
 
 The server starts on `:8443` by default. Verify with:

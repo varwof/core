@@ -12,7 +12,9 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/asn1"
+	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	pki "github.com/varwof/types"
@@ -162,6 +164,7 @@ func verifyDASignature(userCert *x509.Certificate, tbs pki.DelegationAuthTBS, da
 	if err != nil {
 		return fmt.Errorf("verify_delegation_auth: marshal tbs: %w", err)
 	}
+	slog.Debug("DA-TBS-HEX(core)", "hex", hex.EncodeToString(tbsDER), "version", tbs.Version)
 	digest := sha256.Sum256(tbsDER)
 
 	// Cross-validation: the provided user certificate SPKI hash must match

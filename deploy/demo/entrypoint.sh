@@ -20,7 +20,7 @@ if [ $# -gt 0 ]; then
 fi
 
 # Write config
-cat > /etc/varwof/core/pki.json <<EOF
+cat > /etc/varwof/core/core.json <<EOF
 {
   "db": "$DB",
   "cas": {
@@ -47,7 +47,7 @@ EOF
 if [ ! -f "$DB" ]; then
   echo "entrypoint: initializing root CA..."
   mkdir -p /var/lib/private
-  $PKI --config /etc/varwof/core/pki.json ca init \
+  $PKI --config /etc/varwof/core/core.json ca init \
     --name "$CA_NAME" \
     --key-type "$CA_KEY_TYPE" \
     --password "$PASSWORD" \
@@ -60,7 +60,7 @@ fi
 if [ ! -f "$NGINX_CERT" ]; then
   echo "entrypoint: issuing nginx TLS cert for $NGINX_CN..."
   mkdir -p /certs
-  $PKI --config /etc/varwof/core/pki.json issue \
+  $PKI --config /etc/varwof/core/core.json issue \
     --cn "$NGINX_CN" \
     --san "$NGINX_SAN" \
     --profile tls-server \
@@ -70,12 +70,12 @@ if [ ! -f "$NGINX_CERT" ]; then
 fi
 
 # Create admin user if not exists
-COUNT=$($PKI --config /etc/varwof/core/pki.json user list 2>/dev/null | wc -l)
+COUNT=$($PKI --config /etc/varwof/core/core.json user list 2>/dev/null | wc -l)
 if [ "$COUNT" -le 1 ]; then
   echo "entrypoint: creating admin user..."
-  $PKI --config /etc/varwof/core/pki.json user add \
+  $PKI --config /etc/varwof/core/core.json user add \
     --username admin --password Admin123 --role admin
 fi
 
 echo "entrypoint: starting varwof serve api..."
-exec $PKI --config /etc/varwof/core/pki.json serve api
+exec $PKI --config /etc/varwof/core/core.json serve api
