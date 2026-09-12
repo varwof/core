@@ -30,6 +30,7 @@ import (
 	"github.com/varwof/core/internal/ca"
 	"github.com/varwof/engine/db"
 	"github.com/varwof/engine/engine"
+	antics "github.com/varwof/register/semantics"
 	pki "github.com/varwof/types"
 )
 
@@ -534,12 +535,14 @@ func (s *Server) apiIssueCert(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		sc.AIC = &ca.AICConfig{
-			AgentId:                  req.AgentId,
-			PrincipalUid:             pu,
-			Capabilities:             caps,
-			DelegationMode:           dm,
-			AuthorizationConstraints: apiConstraintsToCA(req.AuthorizationConstraints),
-			DelegationAuthorization:  userAuth,
+			AgentId:        req.AgentId,
+			PrincipalUid:   pu,
+			Capabilities:   caps,
+			DelegationMode: dm,
+			// AuthorizationConstraints is filled below by
+			// effectiveAICConstraints after the user certificate resolves — the
+			// effective (narrowed) set the DA was signed under.
+			DelegationAuthorization: userAuth,
 		}
 		// SPIFFE ID is carried on the SignConfig so sign.go can place it in the
 		// SAN URIs without polluting the AIC AgentId field.
@@ -566,6 +569,18 @@ func (s *Server) apiIssueCert(w http.ResponseWriter, r *http.Request) {
 			s.apiErr(w, r, http.StatusForbidden, "api.delegation_signature_invalid", err.Error())
 			return
 		}
+		// 06-delegation-auth constraint narrowing: the DA signer bound the
+		// *effective* constraint set (the requested set when it lies inside the
+		// principal's boundary, else the principal's own) under the user's
+		// signature. Recompute it here with the same shared evaluator so
+		// VerifyDelegationAuthorization below reconstructs the byte-identical
+		// TBS; a requested set outside the principal's boundary is denied.
+		effectiveCaps, err := effectiveAICConstraints(userCert, req.AuthorizationConstraints)
+		if err != nil {
+			s.apiErr(w, r, http.StatusForbidden, "api.constraint_outside_boundary", err.Error())
+			return
+		}
+		sc.AIC.AuthorizationConstraints = effectiveCaps
 		agentSPKI, _ := x509.MarshalPKIXPublicKey(sc.SubjectPubKey)
 		if err := ca.VerifyDelegationAuthorization(userCert, sc.AIC, agentSPKI); err != nil {
 			s.apiErr(w, r, http.StatusForbidden, "api.delegation_signature_invalid", err.Error())
@@ -1196,6 +1211,100 @@ func apiConstraintsToCA(cs []struct {
 	}
 	out := make([]ca.Capability, 0, len(cs))
 	for _, c := range cs {
+		out = append(out, ca.Capability{
+			SchemeId:     c.SchemeId,
+			CapabilityId: c.CapabilityId,
+			Parameters:   c.Parameters,
+		})
+	}
+	return out
+}
+
+// effectiveAICConstraints derives the constraint set the DA was signed under
+// (06-delegation-auth constraint narrowing): the requested set when it lies
+// inside the principal's certificate boundary, else the principal's own set.
+// Both sides (DA signer and CA) call the same register/semantics evaluator over
+// the same canonical CLC strings, so the reconstruction inside
+// VerifyDelegationAuthorization is byte-identical to what the signer signed.
+func effectiveAICConstraints(userCert *x509.Certificate, req []struct {
+	SchemeId     string `json:"scheme_id"`
+	CapabilityId string `json:"capability_id"`
+	Parameters   []byte `json:"parameters,omitempty"`
+}) ([]ca.Capability, error) {
+	pa, err := pki.ParseUserPermissionExtension(userCert)
+	if err != nil {
+		return nil, fmt.Errorf("read principal authorization from user certificate: %w", err)
+	}
+	var paCaps []pki.Capability
+	if pa != nil {
+		paCaps = pa.AuthorizationConstraints
+	}
+	paStrings, err := constraintStrings(paCaps)
+	if err != nil {
+		return nil, fmt.Errorf("principal constraint: %w", err)
+	}
+	reqCA := apiConstraintsToCA(req)
+	reqStrings, err := constraintStrings(caToPKICaps(reqCA))
+	if err != nil {
+		return nil, fmt.Errorf("requested constraint: %w", err)
+	}
+	subset, err := antics.SubsetConstraints(paStrings, reqStrings)
+	if err != nil {
+		return nil, err
+	}
+	if !subset {
+		return nil, fmt.Errorf("requested constraints exceed the principal's authorization boundary; inherit the principal's constraints instead")
+	}
+	// Persist the canonical CLC scheme (varwof/constraint-v1) regardless of the
+	// alias the certificate or request used, so the AIC extension always carries
+	// the spec-recommended form and the reconstructed DA TBS stays byte-identical
+	// to what the signer signed (the signer canonicalizes the same way).
+	if len(req) > 0 {
+		return caFromPKICaps(antics.CanonicalConstraints(caToPKICaps(reqCA))), nil
+	}
+	return caFromPKICaps(antics.CanonicalConstraints(paCaps)), nil
+}
+
+// constraintStrings renders constraints in their canonical CLC string form, the
+// exact strings the DA signer produced (register/semantics).
+func constraintStrings(caps []pki.Capability) ([]string, error) {
+	if len(caps) == 0 {
+		return nil, nil
+	}
+	out := make([]string, 0, len(caps))
+	for _, c := range caps {
+		s, err := antics.ConstraintString(c)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// caToPKICaps / caFromPKICaps convert between the ca and types capability
+// shapes, which are structurally identical but distinct named types.
+func caToPKICaps(caps []ca.Capability) []pki.Capability {
+	if len(caps) == 0 {
+		return nil
+	}
+	out := make([]pki.Capability, 0, len(caps))
+	for _, c := range caps {
+		out = append(out, pki.Capability{
+			SchemeId:     c.SchemeId,
+			CapabilityId: c.CapabilityId,
+			Parameters:   c.Parameters,
+		})
+	}
+	return out
+}
+
+func caFromPKICaps(caps []pki.Capability) []ca.Capability {
+	if len(caps) == 0 {
+		return nil
+	}
+	out := make([]ca.Capability, 0, len(caps))
+	for _, c := range caps {
 		out = append(out, ca.Capability{
 			SchemeId:     c.SchemeId,
 			CapabilityId: c.CapabilityId,
