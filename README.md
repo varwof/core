@@ -152,6 +152,7 @@ graph TB
 | Deployment | [`docs/core/en/deployment.md`](docs/core/en/deployment.md) | [`docs/core/zh/deployment.md`](docs/core/zh/deployment.md) |
 | Commands | [`docs/core/en/commands.md`](docs/core/en/commands.md) | [`docs/core/zh/commands.md`](docs/core/zh/commands.md) |
 | API Reference | [`docs/core/en/api.md`](docs/core/en/api.md) | [`docs/core/zh/api.md`](docs/core/zh/api.md) |
+| Metrics | [`docs/core/en/metrics.md`](docs/core/en/metrics.md) | [`docs/core/zh/metrics.md`](docs/core/zh/metrics.md) |
 | OpenAPI Spec | [`docs/openapi.yaml`](docs/openapi.yaml) | — |
 | Bench & Performance | [`docs/bench/README.md`](docs/bench/README.md) | [`docs/bench/README_CN.md`](docs/bench/README_CN.md) |
 

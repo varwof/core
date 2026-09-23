@@ -644,10 +644,10 @@ func TestEngineAndRecordBufferMutualExclusion(t *testing.T) {
 // the engine is enabled, and omits them when not (keeping the metrics surface
 // clean for DB-only deployments).
 func TestEngineMetricsEndpoint(t *testing.T) {
-	srv, _, h := newTestServerWithBuffer(t)
+	srv, _, _ := newTestServerWithBuffer(t)
 
 	// Engine not enabled: /metrics must not contain varwof_engine_certindex_size
-	body := getMetricsBody(t, h)
+	body := getMetricsBody(t, srv)
 	if strings.Contains(body, "varwof_engine_certindex_size") {
 		t.Fatal("engine metrics present before engine is enabled")
 	}
@@ -657,7 +657,7 @@ func TestEngineMetricsEndpoint(t *testing.T) {
 		t.Fatalf("EnableEngine: %v", err)
 	}
 	t.Cleanup(srv.StopEngine)
-	body = getMetricsBody(t, h)
+	body = getMetricsBody(t, srv)
 	for _, name := range []string{
 		"varwof_engine_certindex_size",
 		"varwof_engine_revokedset_size",
@@ -677,11 +677,11 @@ func TestEngineMetricsEndpoint(t *testing.T) {
 	}
 }
 
-func getMetricsBody(t *testing.T, h http.Handler) string {
+func getMetricsBody(t *testing.T, srv *Server) string {
 	t.Helper()
 	req, _ := http.NewRequest("GET", "/metrics", nil)
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	srv.metricsHandler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /metrics status = %d", rec.Code)
 	}

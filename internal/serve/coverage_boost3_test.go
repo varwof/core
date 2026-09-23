@@ -164,15 +164,33 @@ func TestRecordCertRevoked(t *testing.T) {
 	}
 }
 
-func TestUpdateInventoryMetrics(t *testing.T) {
-	activeCertsGauge.Set(0)
-	revokedCertsGauge.Set(0)
-	updateInventoryMetrics(10, 5)
-	if got := testutil.ToFloat64(activeCertsGauge); got != 10 {
-		t.Fatalf("expected active_certs=10, got %v", got)
+func TestRecordCertRevokedN(t *testing.T) {
+	certRevokedTotal.Reset()
+	recordCertRevokedN("test-ca", 5)
+	got := testutil.ToFloat64(certRevokedTotal.WithLabelValues("test-ca"))
+	if got != 5 {
+		t.Fatalf("expected cert_revoked_total=5, got %v", got)
 	}
-	if got := testutil.ToFloat64(revokedCertsGauge); got != 5 {
-		t.Fatalf("expected revoked_certs=5, got %v", got)
+	recordCertRevokedN("test-ca", 0)
+	if got := testutil.ToFloat64(certRevokedTotal.WithLabelValues("test-ca")); got != 5 {
+		t.Fatalf("expected cert_revoked_total=5 after n=0, got %v", got)
+	}
+}
+
+func TestNormalizeMetricPath(t *testing.T) {
+	tests := map[string]string{
+		"/healthz":                              "/healthz",
+		"/api/v1/cert/root/AB12CD34EF/revoke":   "/api/v1/cert/root/{serial}/revoke",
+		"/api/v1/cert/root/ab12cd34ef/download": "/api/v1/cert/root/{serial}/download",
+		"/api/v1/certs/root/1A2B3C4D":           "/api/v1/certs/root/{serial}",
+	}
+	for in, want := range tests {
+		if got := normalizeMetricPath(in); got != want {
+			t.Errorf("normalizeMetricPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := normalizeMetricPath("/" + strings.Repeat("x", 120)); len(got) != 80 {
+		t.Errorf("expected cap at 80 chars, got %d", len(got))
 	}
 }
 

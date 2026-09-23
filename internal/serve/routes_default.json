@@ -15,7 +15,6 @@
     "/api/v1/session",
     "/api/v1/version",
     "/api/v1/permissions/roles",
-    "/metrics",
     "/.well-known/jwks.json",
     "/oauth/token",
     "/pki/*"
@@ -85,7 +84,7 @@
     {"method":"GET","path":"/api/v1/tokens","permission":"user:list","description":"列出API Token"},
     {"method":"POST","path":"/api/v1/tokens","permission":"user:manage","description":"创建API Token","allow_aic":false},
     {"method":"DELETE","path":"/api/v1/tokens/{id}","permission":"user:manage","description":"删除API Token","allow_aic":false},
-    {"method":"GET","path":"/metrics","permission":"ca:list","description":"Prometheus 指标","require_role":["superadmin","admin","ops","operator"]},
+    {"method":"GET","path":"/metrics","permission":"metrics:read","description":"Prometheus 指标","require_role":["superadmin","admin","operator"],"allow_aic":false},
     {"method":"GET","path":"/swagger/**","permission":"swagger:view","description":"Swagger UI"},
     {"method":"GET","path":"/api/**","permission":"ca:list","description":"API兜底（只读）"},
     {"method":"GET","path":"/cas","permission":"web:view","description":"CA列表页"},

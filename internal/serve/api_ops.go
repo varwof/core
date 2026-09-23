@@ -781,7 +781,6 @@ func (s *Server) apiRevokeCert(w http.ResponseWriter, r *http.Request, caName, s
 	}
 	// best-effort disconnect on gateways (GAP-19)
 	go s.notifyGatewaysDisconnect("agent", caName, serial)
-	recordCertRevoked(caName)
 	s.auditLog(r, "cert_revoke",
 		fmt.Sprintf("ca=%s serial=%s reason=%d cascade=%d", caName, serial, reason, cascaded))
 	resp := map[string]any{"status": "revoked", "ca": caName, "serial": serial}
@@ -979,12 +978,11 @@ func (s *Server) apiRevokeCertsBatch(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	if count > 0 {
-		recordCertRevoked("")
+		apiOK(w, map[string]any{
+			"status":        "ok",
+			"revoked_count": count,
+		})
 	}
-	apiOK(w, map[string]any{
-		"status":        "ok",
-		"revoked_count": count,
-	})
 }
 
 // ---- POST /api/v1/cert/{ca}/{serial}/renew ----

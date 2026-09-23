@@ -5,6 +5,7 @@ Product / operations documentation for the core repository.
 | Document | Description |
 |----------|-------------|
 | [Core docs](core/README.md) | Product/ops docs: quick start, commands, configuration, API, deployment (EN/ZH) |
+| [JWKS / AIC-JWT / OIDC 现状盘点](jwks-analysis.md) | 实现现状：活跃能力、死代码、潜在问题、如何用上（中文） |
 | [Bench & Test](bench/README.md) | Load benchmarks, performance work log, test reports ([中文](bench/README_CN.md)) |
 | [OpenAPI spec](openapi.yaml) | REST API OpenAPI 3.0 specification |
 | [Release Guide](ReleaseGuide_EN.md) | Release process ([中文](ReleaseGuide_CN.md)) |

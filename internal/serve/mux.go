@@ -49,6 +49,11 @@ type Server struct {
 	configPath string
 	caTreeMu   sync.Mutex
 	caTreeData *caTreeCacheEntry
+	// jwksMu guards jwksEntry. serveJWKS caches the built JWK Set keyed on the
+	// configured CA list plus each cert/key file's size+mtime, so serving never
+	// re-reads CA PEMs from disk on every request.
+	jwksMu     sync.Mutex
+	jwksEntry  *jwksCacheEntry
 	provs      *provisioner.Registry
 	routeRules atomic.Pointer[routing.RouteRules]
 
@@ -226,11 +231,29 @@ func (s *Server) loadRouteRules(cfg *internal.Config) {
 			}
 			panic("serve: routes_file configured but unreadable: " + cfg.RoutesFile)
 		}
+		enforceMetricsExposure(rr, cfg)
 		s.routeRules.Store(rr)
 		slog.Info("serve: loaded route rules from file", "path", cfg.RoutesFile, "rules", rr.Count())
 		return
 	}
-	s.routeRules.Store(LoadDefaultRouteRules())
+	rr := LoadDefaultRouteRules()
+	enforceMetricsExposure(rr, cfg)
+	s.routeRules.Store(rr)
+}
+
+// enforceMetricsExposure keeps /metrics out of the public bypass list unless the
+// config explicitly allows unauthenticated access (serve.metrics_public=true).
+// This is the file-level backstop for the request-time gate in ServeHTTP: a
+// routes file that re-introduces "/metrics" into public_paths cannot silently
+// restore the pre-fix open exposure.
+func enforceMetricsExposure(rr *routing.RouteRules, cfg *internal.Config) {
+	if rr == nil {
+		return
+	}
+	if cfg != nil && internal.BoolOr(cfg.Serve.MetricsPublic, false) {
+		return
+	}
+	rr.RemovePublic("/metrics")
 }
 
 // NewFull creates a full Server with TSA and OCSP handlers, async job queue,
@@ -461,7 +484,9 @@ func (s *Server) getEngine() *engine.Engine { return s.enginePtr.Load() }
 
 // Engine returns the resident memory engine, or nil when disabled. Exported
 // for wiring read-side lookups (OCSP, metrics) outside the package.
-func (s *Server) Engine() *engine.Engine { return s.enginePtr.Load() }
+func (s *Server) Config() *internal.Config { return s.cfgPtr.Load() }
+func (s *Server) Database() *db.DB         { return s.dbPtr.Load() }
+func (s *Server) Engine() *engine.Engine   { return s.enginePtr.Load() }
 
 // revokedEntriesSource returns the CRL revoked-entries source: the memory
 // engine when enabled, else nil (CRL generation falls back to the DB). The
@@ -487,13 +512,18 @@ func (s *Server) addCertRecordEnabled() bool {
 // when the write pipeline is at capacity (HTTP 503), nil on success.
 func (s *Server) addCertRecord(rec *db.CertRecord) error {
 	if e := s.getEngine(); e != nil {
-		return e.IssueCert(rec)
+		if err := e.IssueCert(rec); err != nil {
+			return err
+		}
+		recordCertIssued(rec.CAName, rec.Profile)
+		return nil
 	}
 	if s.recordBuffer != nil {
 		if !s.recordBuffer.Add(rec) {
 			return engine.ErrBackpressure
 		}
 	}
+	recordCertIssued(rec.CAName, rec.Profile)
 	return nil
 }
 
@@ -721,36 +751,55 @@ func (s *Server) revokeCert(caName, serial string, reason int) error {
 					return dbErr
 				}
 				s.purgeOCSPForSerial(serial)
+				recordCertRevoked(caName)
 				return nil
 			}
 			return err
 		}
 		s.purgeOCSPForSerial(serial)
+		recordCertRevoked(caName)
 		return nil
 	}
 	if err := s.getDB().RevokeCert(caName, serial, reason); err != nil {
 		return err
 	}
 	s.purgeOCSPForSerial(serial)
+	recordCertRevoked(caName)
 	return nil
 }
 
 // revokeByPrincipalUid revokes every active certificate of a principal.
 // Returns the number revoked.
 func (s *Server) revokeByPrincipalUid(uid string, reason int) (int, error) {
+	var n int
+	var err error
 	if e := s.getEngine(); e != nil {
-		return e.RevokeCertsByPrincipalUid(uid, reason)
+		n, err = e.RevokeCertsByPrincipalUid(uid, reason)
+	} else {
+		n, err = s.getDB().RevokeCertsByPrincipalUid(uid, reason)
 	}
-	return s.getDB().RevokeCertsByPrincipalUid(uid, reason)
+	if err != nil {
+		return n, err
+	}
+	recordCertRevokedN("", n)
+	return n, nil
 }
 
 // revokeBySubCA revokes every active certificate under a sub-CA. Returns the
 // number revoked.
 func (s *Server) revokeBySubCA(caName string, reason int) (int, error) {
+	var n int
+	var err error
 	if e := s.getEngine(); e != nil {
-		return e.RevokeCertsBySubCA(caName, reason)
+		n, err = e.RevokeCertsBySubCA(caName, reason)
+	} else {
+		n, err = s.getDB().RevokeCertsBySubCA(caName, reason)
 	}
-	return s.getDB().RevokeCertsBySubCA(caName, reason)
+	if err != nil {
+		return n, err
+	}
+	recordCertRevokedN(caName, n)
+	return n, nil
 }
 
 // revokeCertsBatch revokes a large set of certificates. With the memory
@@ -762,6 +811,7 @@ func (s *Server) revokeCertsBatch(entries []db.RevokeBatchEntry) (int, error) {
 	if len(entries) == 0 {
 		return 0, nil
 	}
+	var revoked int
 	if e := s.getEngine(); e != nil {
 		revoked, miss, err := e.RevokeCertsBatch(entries)
 		if err != nil {
@@ -774,9 +824,15 @@ func (s *Server) revokeCertsBatch(entries []db.RevokeBatchEntry) (int, error) {
 			}
 			revoked += n
 		}
+		recordCertRevokedN("", revoked)
 		return revoked, nil
 	}
-	return s.getDB().RevokeCertsBatch(entries)
+	revoked, err := s.getDB().RevokeCertsBatch(entries)
+	if err != nil {
+		return revoked, err
+	}
+	recordCertRevokedN("", revoked)
+	return revoked, nil
 }
 
 // revokeWithCascade revokes a certificate and cascade-revokes all agent
@@ -912,6 +968,16 @@ func (s *Server) tsaHandler() http.Handler {
 	return http.NotFoundHandler()
 }
 
+// serveTSA dispatches to the TSA handler and counts successfully produced
+// responses (status < 400) in pki_tsa_responses_total.
+func (s *Server) serveTSA(w http.ResponseWriter, r *http.Request) {
+	rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+	s.tsaHandler().ServeHTTP(rec, r)
+	if rec.status >= 200 && rec.status < 400 {
+		tsaResponsesTotal.Inc()
+	}
+}
+
 func (s *Server) ocspHandler() http.Handler {
 	if h := s.ocspH.Load(); h != nil {
 		return *h
@@ -970,12 +1036,50 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	path := r.URL.Path
 
+	// /metrics access is config-driven, not route-file driven:
+	//   - metrics_enabled=false        → endpoint disabled (404)
+	//   - metrics_enabled=true + token → requires `Authorization: Bearer <token>`
+	//   - metrics_public=true          → served without auth on this mux
+	//   - otherwise                    → falls through to route-rules auth below
+	// This gate runs BEFORE the IsPublic bypass so the rules hold even if an
+	// operator re-adds "/metrics" to routes.json public_paths (defense in depth —
+	// loadRouteRules additionally prunes it from the public set when not allowed).
+	if path == "/metrics" {
+		if !s.metricsEnabled() {
+			s.apiErr(w, r, http.StatusNotFound, "api.not_found", "")
+			return
+		}
+		if !s.metricsTokenOK(r) {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="metrics"`)
+			s.apiErr(w, r, http.StatusUnauthorized, "api.unauthorized", "")
+			return
+		}
+		if s.metricsPublicAllowed() {
+			s.metricsHandler().ServeHTTP(w, r)
+			return
+		}
+		// Not public: enforce the routes.json rule for /metrics (metrics:read +
+		// required roles), then serve the exposition output on success. The API
+		// dispatcher has no /metrics case, so next is the metrics handler itself.
+		rr := s.getRouteRules()
+		if rr != nil {
+			if rule, params := rr.MatchWithParams(r.Method, path); rule != nil {
+				s.requireRouteAuth(rule, params, func(w http.ResponseWriter, r *http.Request) {
+					s.metricsHandler().ServeHTTP(w, r)
+				})(w, r)
+				return
+			}
+		}
+		s.apiErr(w, r, http.StatusNotFound, "api.not_found", "")
+		return
+	}
+
 	// Root POST: TSA/OCSP protocol dispatch by Content-Type (public).
 	if path == "/" && r.Method == http.MethodPost {
 		ct := r.Header.Get("Content-Type")
 		switch ct {
 		case "application/timestamp-query":
-			s.tsaHandler().ServeHTTP(w, r)
+			s.serveTSA(w, r)
 			return
 		case "application/ocsp-request":
 			s.ocspHandler().ServeHTTP(w, r)
@@ -1147,7 +1251,7 @@ func (s *Server) serveByPath(w http.ResponseWriter, r *http.Request, path string
 	case path == "/metrics":
 		s.metricsHandler().ServeHTTP(w, r)
 	case path == "/tsa" || path == "/timestamp":
-		s.tsaHandler().ServeHTTP(w, r)
+		s.serveTSA(w, r)
 	case path == "/ocsp" || strings.HasPrefix(path, "/ocsp/"):
 		s.ocspHandler().ServeHTTP(w, r)
 	case path == "/.well-known/jwks.json":

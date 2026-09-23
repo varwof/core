@@ -977,6 +977,10 @@ func startServers(cfg *internal.Config, database *db.DB) error {
 		}
 	}()
 
+	// Dedicated internal /metrics listener (serve.metrics_addr): network-isolated
+	// scraping so Prometheus never needs to hit the public principal entrypoint.
+	startMetricsListener(cfg, func() *engine.Engine { return fullMux.Engine() }, fullMux.Config, fullMux.Database)
+
 	if cfg.Serve.TLSAddr != "" && cfg.Serve.TLSCert != "" && cfg.Serve.TLSKey != "" {
 		tlsCert, err := loadServerCertificate(cfg.Serve.TLSCert, cfg.Serve.TLSChain, cfg.Serve.TLSKey)
 		if err != nil {

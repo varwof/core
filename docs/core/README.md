@@ -18,6 +18,7 @@ Product / operations documentation ships with this repository:
 | [API Reference](en/api.md) | REST API endpoints |
 | [Deployment](en/deployment.md) | Production deployment guide |
 | [Dual Carrier](en/dual-carrier.md) | X.509 + AIC-JWT under one trust root (JWKS, OAuth token exchange, Bearer validation) |
+| [Metrics](en/metrics.md) | Prometheus metrics reference: enable/access control, metric table, scraping, alerting, security |
 
 ## License
 

@@ -97,6 +97,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now varwof-core-backup.t
 | 部署 | [`docs/core/zh/deployment.md`](docs/core/zh/deployment.md) |
 | 命令参考 | [`docs/core/zh/commands.md`](docs/core/zh/commands.md) |
 | API 参考 | [`docs/core/zh/api.md`](docs/core/zh/api.md) |
+| 指标监控 | [`docs/core/zh/metrics.md`](docs/core/zh/metrics.md) |
 | OpenAPI Spec | [`docs/openapi.yaml`](docs/openapi.yaml) |
 | 基准与性能 | [`docs/bench/README_CN.md`](docs/bench/README_CN.md) |
 

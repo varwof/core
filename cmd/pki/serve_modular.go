@@ -14,6 +14,7 @@ import (
 	"github.com/varwof/core/internal/serve"
 	"github.com/varwof/core/internal/tsa"
 	"github.com/varwof/engine/db"
+	"github.com/varwof/engine/engine"
 )
 
 // initRemoteSigner initializes the remote signer from config.
@@ -216,6 +217,9 @@ func serveAPI(cfg *internal.Config, database *db.DB, _ []string) error {
 			slog.Error("serve: api error", "error", err)
 		}
 	}()
+
+	// Dedicated internal /metrics listener (serve.metrics_addr).
+	startMetricsListener(cfg, func() *engine.Engine { return mux.Engine() }, mux.Config, mux.Database)
 
 	localCfg = cfg
 	return serveWait(srv, nil)

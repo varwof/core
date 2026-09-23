@@ -40,7 +40,8 @@
         "trust:delete",
         "agent:manage",
         "swagger:view",
-        "web:view"
+        "web:view",
+        "metrics:read"
       ],
       "scope": [
         "Management CA"
@@ -79,7 +80,8 @@
         "trust:delete",
         "agent:manage",
         "swagger:view",
-        "web:view"
+        "web:view",
+        "metrics:read"
       ]
     },
     "operator": {
@@ -112,7 +114,8 @@
         "trust:delete",
         "agent:manage",
         "swagger:view",
-        "web:view"
+        "web:view",
+        "metrics:read"
       ],
       "scope": [
         "显式设定"

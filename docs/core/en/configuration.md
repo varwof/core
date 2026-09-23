@@ -113,6 +113,9 @@ manual overrides only make sense to push `max_pending` deeper.
 | `log_format` | string | `text` | `text` (key=value) or `json` (JSON Lines) |
 | `log_dest` | string | `stderr` | `stderr`, `file:/path`, or `syslog` |
 | `metrics_enabled` | bool | false | Enable Prometheus `/metrics` |
+| `metrics_addr` | string | `""` | Dedicated `/metrics` listener address (e.g. `127.0.0.1:9102`). Empty = authenticated `/metrics` on the main mux only. Read at startup; restart required to change |
+| `metrics_public` | bool | false | `true` = serve `/metrics` on the main mux without auth. Default requires `metrics:read` route permission |
+| `metrics_token` | string | `""` | Require `Authorization: Bearer <token>` (constant time) on every `/metrics` listener; hot-reloadable |
 | `agent_session_max_ttl` | string | `24h` | Max delegated-agent session window |
 | `trusted_gateway_ous` | []string | `[]` | OUs of trusted gateway service certs |
 | `da_max_timestamp_skew` | string | `30s` | DA signature timestamp freshness window |

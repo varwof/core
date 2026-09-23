@@ -25,7 +25,7 @@ import (
 // ─── metricsHandler + WrapHandlerWithMetrics ──────────────────────
 
 func TestMetricsHandler(t *testing.T) {
-	h := metricsHandler()
+	h := NewMetricsHandler(nil, nil)
 	ts := httptest.NewServer(h)
 	defer ts.Close()
 

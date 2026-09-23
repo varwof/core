@@ -109,6 +109,9 @@ varwof init-config > core.json
 | `log_format` | string | `text` | `text`（key=value）或 `json`（JSON Lines） |
 | `log_dest` | string | `stderr` | `stderr`、`file:/path` 或 `syslog` |
 | `metrics_enabled` | bool | false | 启用 Prometheus `/metrics` |
+| `metrics_addr` | string | `""` | 独立 `/metrics` 监听地址（如 `127.0.0.1:9102`）。空 = 仅主 mux 的认证 `/metrics`。仅启动时读取，变更需重启 |
+| `metrics_public` | bool | false | `true` = 主 mux 的 `/metrics` 无认证放行。默认要求 `metrics:read` 路由权限 |
+| `metrics_token` | string | `""` | 所有 `/metrics` 监听器要求 `Authorization: Bearer <token>`（常量时间比对），可热重载 |
 | `agent_session_max_ttl` | string | `24h` | 委托代理最大会话窗口 |
 | `trusted_gateway_ous` | []string | `[]` | 可信网关服务证书的 OU |
 | `da_max_timestamp_skew` | string | `30s` | DA 签名时间戳新鲜度窗口 |

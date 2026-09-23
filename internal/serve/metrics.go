@@ -4,14 +4,22 @@
 package serve
 
 import (
+	"crypto/subtle"
+	"database/sql"
+	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	dto "github.com/prometheus/client_model/go"
 
+	"github.com/varwof/core/internal"
+	"github.com/varwof/engine/db"
 	"github.com/varwof/engine/engine"
 )
 
@@ -89,10 +97,37 @@ var (
 	caCountGauge = prometheus.NewGauge(
 		prometheus.GaugeOpts{
 			Name: "pki_cas_total",
-			Help: "Number of configured certificate authorities",
+			Help: "Number of certificate authorities present in the certificate store",
 		},
 	)
 )
+
+// hexSerialSeg matches certificate serial numbers (upper- or lowercase hex).
+// Used to collapse identifier segments out of the HTTP path label so real
+// serials never leak into Prometheus labels (they are PII) and the label
+// cardinality stays bounded by the route space, not by certificate count.
+var hexSerialSeg = regexp.MustCompile(`^[0-9A-Fa-f]{6,128}$`)
+
+// normalizeMetricPath collapses identifier segments (certificate serials)
+// out of a request path into `{serial}` placeholders, then bounds the label
+// length. Raw serials in /api/v1/cert/{ca}/{serial}/... paths must never
+// be exposed as the metrics "path" label.
+func normalizeMetricPath(path string) string {
+	if len(path) == 0 {
+		return path
+	}
+	parts := strings.Split(path, "/")
+	for i, s := range parts {
+		if hexSerialSeg.MatchString(s) {
+			parts[i] = "{serial}"
+		}
+	}
+	norm := strings.Join(parts, "/")
+	if len(norm) > 80 {
+		norm = norm[:80]
+	}
+	return norm
+}
 
 func init() {
 	prometheus.MustRegister(
@@ -116,10 +151,7 @@ func metricsMiddleware(next http.Handler) http.Handler {
 		next.ServeHTTP(rec, r)
 		dur := time.Since(start).Seconds()
 
-		path := r.URL.Path
-		if len(path) > 50 {
-			path = path[:50]
-		}
+		path := normalizeMetricPath(r.URL.Path)
 
 		httpRequestsTotal.WithLabelValues(r.Method, path, strconv.Itoa(rec.status)).Inc()
 		httpRequestDuration.WithLabelValues(r.Method, path).Observe(dur)
@@ -127,22 +159,155 @@ func metricsMiddleware(next http.Handler) http.Handler {
 }
 
 func (s *Server) metricsHandler() http.Handler {
-	return metricsHandlerFor(s.getEngine)
+	return metricsHandlerFor(s.getEngine, s.getDB)
 }
 
-// metricsHandler builds the Prometheus exposition handler. When a memory
-// engine is present its varwof_engine_* metrics are merged into the output so one
-// /metrics endpoint covers both DB and engine views.
-func metricsHandler() http.Handler {
-	return metricsHandlerFor(nil)
+// metricsEnabled reports whether the /metrics endpoint is enabled at all
+// (serve.metrics_enabled). False → the endpoint returns 404 on every listener.
+func (s *Server) metricsEnabled() bool {
+	cfg := s.getConfig()
+	return cfg != nil && internal.BoolOr(cfg.Serve.MetricsEnabled, false)
 }
 
-func metricsHandlerFor(getEngine func() *engine.Engine) http.Handler {
+// metricsPublicAllowed reports whether serve.metrics_public=true, i.e. /metrics
+// may be served on the main mux with no user authentication.
+func (s *Server) metricsPublicAllowed() bool {
+	cfg := s.getConfig()
+	return cfg != nil && internal.BoolOr(cfg.Serve.MetricsPublic, false)
+}
+
+// metricsTokenOK verifies `Authorization: Bearer <token>` (constant-time) when
+// serve.metrics_token is configured; returns true when no token is configured.
+func (s *Server) metricsTokenOK(r *http.Request) bool {
+	cfg := s.getConfig()
+	if cfg == nil || cfg.Serve.MetricsToken == "" {
+		return true
+	}
+	return BearerTokenOK(r, cfg.Serve.MetricsToken)
+}
+
+// NewMetricsHandler returns a standalone Prometheus exposition handler bound to
+// the given engine and DB sources, for a dedicated internal scrape listener
+// (serve.metrics_addr). getEngine and getDB may be nil (DB-only / CRL-only
+// nodes keep the engine part absent; the DB source powers the inventory
+// gauges).
+func NewMetricsHandler(getEngine func() *engine.Engine, getDB func() *db.DB) http.Handler {
+	return metricsHandlerFor(getEngine, getDB)
+}
+
+// RequireMetricsToken wraps h to demand `Authorization: Bearer <token>` on every
+// request (constant-time compare) when the token is non-empty. The token is
+// resolved per request via the given getter so SIGHUP hot-reloads of
+// serve.metrics_token take effect without restarting the dedicated listener.
+func RequireMetricsToken(h http.Handler, token func() string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if tok := token(); tok == "" || BearerTokenOK(r, tok) {
+			h.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("WWW-Authenticate", `Bearer realm="metrics"`)
+		http.Error(w, "metrics: unauthorized", http.StatusUnauthorized)
+	})
+}
+
+// BearerTokenOK is a constant-time check of the request's bearer token against
+// the expected value.
+func BearerTokenOK(r *http.Request, expected string) bool {
+	const prefix = "Bearer "
+	got := strings.TrimSpace(r.Header.Get("Authorization"))
+	if !strings.HasPrefix(got, prefix) {
+		return false
+	}
+	got = strings.TrimSpace(strings.TrimPrefix(got, prefix))
+	return subtle.ConstantTimeCompare([]byte(got), []byte(expected)) == 1
+}
+
+func metricsHandlerFor(getEngine func() *engine.Engine, getDB func() *db.DB) http.Handler {
 	gatherers := prometheus.Gatherers{prometheus.DefaultGatherer}
 	if getEngine != nil && getEngine() != nil {
 		gatherers = append(gatherers, engineMetricsGatherer{getEngine: getEngine})
 	}
-	return promhttp.HandlerFor(gatherers, promhttp.HandlerOpts{})
+	h := promhttp.HandlerFor(gatherers, promhttp.HandlerOpts{})
+	if getDB != nil {
+		h = inventoryRefreshMiddleware(h, getDB)
+	}
+	return h
+}
+
+// ── DB-backed inventory gauges ────────────────────────────────────
+
+var (
+	inventoryMu    sync.Mutex
+	inventoryLast  time.Time
+	inventoryEvery = 15 * time.Second
+)
+
+// inventoryRefreshMiddleware refreshes the DB-backed inventory gauges in front
+// of every /metrics scrape, rate-limited to once per interval. Counts come
+// straight from the certificate store (source of truth), so a dedicated
+// metrics listener on a DB-only / CRL-only node reports identical numbers.
+func inventoryRefreshMiddleware(h http.Handler, getDB func() *db.DB) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		refreshInventory(getDB)
+		h.ServeHTTP(w, r)
+	})
+}
+
+func refreshInventory(getDB func() *db.DB) {
+	inventoryMu.Lock()
+	defer inventoryMu.Unlock()
+	if time.Since(inventoryLast) < inventoryEvery {
+		return
+	}
+	inventoryLast = time.Now()
+
+	dh := getDB()
+	if dh == nil {
+		return
+	}
+	now := time.Now().UTC()
+	nowStr := now.Format(time.RFC3339)
+	cutStr := now.Add(30 * 24 * time.Hour).Format(time.RFC3339)
+	rows, err := dh.Query(`
+		SELECT ca_name,
+		       SUM(CASE WHEN status = 'V' AND not_after > ?1 THEN 1 ELSE 0 END),
+		       SUM(CASE WHEN status = 'V' AND not_after > ?1 AND not_after <= ?2 THEN 1 ELSE 0 END),
+		       SUM(CASE WHEN status = 'R' THEN 1 ELSE 0 END)
+		FROM certificates
+		GROUP BY ca_name`, nowStr, cutStr)
+	if err != nil {
+		slog.Warn("serve: inventory metrics query failed", "error", err)
+		return
+	}
+	defer rows.Close()
+
+	var active, revoked, caCount int
+	certExpiringTotal.Reset()
+	for rows.Next() {
+		var (
+			ca       string
+			act      sql.NullInt64
+			expiring sql.NullInt64
+			rev      sql.NullInt64
+		)
+		if err := rows.Scan(&ca, &act, &expiring, &rev); err != nil {
+			slog.Warn("serve: inventory metrics scan failed", "error", err)
+			return
+		}
+		active += int(act.Int64)
+		if expiring.Valid {
+			certExpiringTotal.WithLabelValues(ca).Set(float64(expiring.Int64))
+		}
+		revoked += int(rev.Int64)
+		caCount++
+	}
+	if rows.Err() != nil {
+		slog.Warn("serve: inventory metrics rows failed", "error", rows.Err())
+		return
+	}
+	activeCertsGauge.Set(float64(active))
+	revokedCertsGauge.Set(float64(revoked))
+	caCountGauge.Set(float64(caCount))
 }
 
 // engineMetricsGatherer exposes the in-memory engine's runtime metrics in Prometheus dto format.
@@ -199,8 +364,15 @@ func recordCertIssued(caName, profile string) {
 	certIssuedTotal.WithLabelValues(caName, profile).Inc()
 }
 
+func recordCertRevokedN(caName string, n int) {
+	if n <= 0 {
+		return
+	}
+	certRevokedTotal.WithLabelValues(caName).Add(float64(n))
+}
+
 func recordCertRevoked(caName string) {
-	certRevokedTotal.WithLabelValues(caName).Inc()
+	recordCertRevokedN(caName, 1)
 }
 
 // RecordOCSPResponse records a produced OCSP response with CA and status
@@ -208,9 +380,4 @@ func recordCertRevoked(caName string) {
 // its MetricsHook into the serve metrics registry.
 func RecordOCSPResponse(caName, status string) {
 	ocspResponsesTotal.WithLabelValues(caName, status).Inc()
-}
-
-func updateInventoryMetrics(active, revoked float64) {
-	activeCertsGauge.Set(active)
-	revokedCertsGauge.Set(revoked)
 }

@@ -189,7 +189,6 @@ func (s *Server) apiCSRSign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	recordCertIssued(caName, profileName)
 	s.auditLog(r, "csr_sign",
 		fmt.Sprintf("ca=%s profile=%s serial=%s cn=%q", caName, profileName, result.SerialHex, cn))
 

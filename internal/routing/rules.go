@@ -139,6 +139,17 @@ func (rr *RouteRules) IsPublic(path string) bool {
 	return false
 }
 
+// RemovePublic removes an exact path from the public (no-auth) allowlist.
+// A trailing "/*" prefix rule covering it is left untouched; callers needing a
+// full eviction must also prune the wildcard. Used to force /metrics through
+// authentication even when a routes file re-introduces it into public_paths
+// (defense in depth: the config gate in mux.ServeHTTP stays the primary control).
+func (rr *RouteRules) RemovePublic(path string) {
+	rr.mu.Lock()
+	defer rr.mu.Unlock()
+	delete(rr.public, path)
+}
+
 // Match finds the first rule matching (method, path).
 // Returns nil if no rule matches (caller should decide: deny or fallback).
 func (rr *RouteRules) Match(method, path string) *RouteRule {

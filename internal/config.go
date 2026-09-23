@@ -226,6 +226,9 @@ type ServeConfig struct {
 	ReloadPollInterval string            `json:"reload_poll_interval,omitempty"`  // Config file poll interval (e.g. "10s")
 	ShutdownTimeout    string            `json:"shutdown_timeout,omitempty"`      // Graceful shutdown timeout (e.g. "10s")
 	MetricsEnabled     *bool             `json:"metrics_enabled,omitempty"`       // Enable Prometheus /metrics endpoint (*bool so hot reload can disable)
+	MetricsAddr        string            `json:"metrics_addr,omitempty"`          // Dedicated internal /metrics listener (e.g. "127.0.0.1:9102"); empty = only on the main mux. Not hot-reloaded (restart required).
+	MetricsPublic      *bool             `json:"metrics_public,omitempty"`        // Serve /metrics on the main mux with NO authentication (default false = require metrics:read). *bool so hot reload can toggle.
+	MetricsToken       string            `json:"metrics_token,omitempty"`         // Require `Authorization: Bearer <token>` on every /metrics listener (defense in depth). Applied before auth/role checks.
 	LogFormat          string            `json:"log_format,omitempty"`            // "text" or "json" for structured logging
 	LogDest            string            `json:"log_dest,omitempty"`              // Log output target: "stderr" (default), "file:/path/to/pki.log", or "syslog" (local /dev/log or UDP localhost:514)
 	AgentSessionMaxTTL string            `json:"agent_session_max_ttl,omitempty"` // Max X-Agent-TTL window for delegated sessions (e.g. "24h"; "0" rejects them entirely)
@@ -1237,6 +1240,15 @@ func MergeConfig(base, override *Config) *Config {
 	}
 	if override.Serve.MetricsEnabled != nil {
 		c.Serve.MetricsEnabled = override.Serve.MetricsEnabled
+	}
+	if override.Serve.MetricsAddr != "" {
+		c.Serve.MetricsAddr = override.Serve.MetricsAddr
+	}
+	if override.Serve.MetricsPublic != nil {
+		c.Serve.MetricsPublic = override.Serve.MetricsPublic
+	}
+	if override.Serve.MetricsToken != "" {
+		c.Serve.MetricsToken = override.Serve.MetricsToken
 	}
 	if override.Serve.LogFormat != "" {
 		c.Serve.LogFormat = override.Serve.LogFormat

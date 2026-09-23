@@ -71,6 +71,8 @@ const (
 
 	PermSwaggerView Permission = "swagger:view"
 	PermWebView     Permission = "web:view"
+
+	PermMetricsRead Permission = "metrics:read"
 )
 
 // RolePermissions is the single source of truth for varwof core role → permission mappings.
@@ -94,6 +96,7 @@ var RolePermissions = map[string][]Permission{
 		PermTrustImport, PermTrustList, PermTrustDelete,
 		PermAgentManage,
 		PermSwaggerView, PermWebView,
+		PermMetricsRead,
 	},
 	"admin": {
 		PermCAList, PermCAInfo,
@@ -109,6 +112,7 @@ var RolePermissions = map[string][]Permission{
 		PermTrustImport, PermTrustList, PermTrustDelete,
 		PermAgentManage,
 		PermSwaggerView, PermWebView,
+		PermMetricsRead,
 	},
 	"operator": {
 		PermCAList, PermCAInfo,
@@ -124,6 +128,7 @@ var RolePermissions = map[string][]Permission{
 		PermTrustImport, PermTrustList, PermTrustDelete,
 		PermAgentManage,
 		PermSwaggerView, PermWebView,
+		PermMetricsRead,
 	},
 	"revoker": {
 		PermCAList, PermCAInfo,
