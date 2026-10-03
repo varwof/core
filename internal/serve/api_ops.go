@@ -1717,6 +1717,12 @@ func (s *Server) apiIssueAIC(w http.ResponseWriter, r *http.Request) {
 			DelegationAuthorization: userAuth,
 		},
 		ValidateCapabilities: s.validateCapabilities,
+		// Step 8 above verified req.Delegation.Signature over the
+		// client-signed JSON message with the user certificate's key, which
+		// is not the ASN.1 DelegationAuthTBS the ca layer would reconstruct.
+		// Assert that verification here so Sign() does not re-run a check
+		// against a different message and reject a valid delegation.
+		DelegationAlreadyVerified: true,
 	}
 
 	// 14. Sign

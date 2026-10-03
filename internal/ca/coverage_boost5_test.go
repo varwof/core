@@ -714,10 +714,11 @@ func TestRevokeByPrincipalUidDERFallback(t *testing.T) {
 	caCert, caKey := newTestCA(t)
 	pu := PrincipalUid{Version: 1, Realm: "varwof", Identifier: "alice@varwof.com", KeyHash: testAICKeyHash()}
 	sc := &SignConfig{
-		CAKey:      caKey,
-		CACert:     caCert,
-		Profile:    ProfileAgentProxy,
-		CommonName: "agent-alice",
+		DelegationAlreadyVerified: true,
+		CAKey:                     caKey,
+		CACert:                    caCert,
+		Profile:                   ProfileAgentProxy,
+		CommonName:                "agent-alice",
 		Subject: &pkix.Name{
 			CommonName:         "agent-alice",
 			OrganizationalUnit: []string{"gateway:admin"},
@@ -798,10 +799,11 @@ func TestRevokeWithCascadeDERPrincipal(t *testing.T) {
 	caCert, caKey := newTestCA(t)
 	pu := PrincipalUid{Version: 1, Realm: "varwof", Identifier: "bob@varwof.com", KeyHash: testAICKeyHash()}
 	sc := &SignConfig{
-		CAKey:      caKey,
-		CACert:     caCert,
-		Profile:    ProfileAgentProxy,
-		CommonName: "agent-bob",
+		DelegationAlreadyVerified: true,
+		CAKey:                     caKey,
+		CACert:                    caCert,
+		Profile:                   ProfileAgentProxy,
+		CommonName:                "agent-bob",
 		Subject: &pkix.Name{
 			CommonName:         "agent-bob",
 			OrganizationalUnit: []string{"gateway:ops"},

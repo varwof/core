@@ -250,15 +250,16 @@ func signTestAICCert(t *testing.T, d *db.DB, caCert *x509.Certificate, caKey cry
 		t.Fatal(err)
 	}
 	sc := &SignConfig{
-		DB:            d,
-		CAKey:         caKey,
-		CACert:        caCert,
-		CAName:        "test-ca",
-		SubjectPubKey: &agentKey.PublicKey,
-		CommonName:    cn,
-		Subject:       &pkix.Name{CommonName: cn, OrganizationalUnit: []string{"gateway:ops"}},
-		Validity:      time.Hour,
-		Profile:       ProfileAgentProxy,
+		DelegationAlreadyVerified: true,
+		DB:                        d,
+		CAKey:                     caKey,
+		CACert:                    caCert,
+		CAName:                    "test-ca",
+		SubjectPubKey:             &agentKey.PublicKey,
+		CommonName:                cn,
+		Subject:                   &pkix.Name{CommonName: cn, OrganizationalUnit: []string{"gateway:ops"}},
+		Validity:                  time.Hour,
+		Profile:                   ProfileAgentProxy,
 		AIC: &AICConfig{
 			AgentId:      cn,
 			PrincipalUid: PrincipalUid{Realm: "pki", Identifier: "uid-" + cn, KeyHash: make([]byte, 32)},

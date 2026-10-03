@@ -181,6 +181,10 @@ func (s *Server) oauthJWTBearer(w http.ResponseWriter, r *http.Request, req oaut
 				RequestedLifetime: int(time.Hour.Seconds()),
 			},
 		},
+		// The delegation here is synthesized by the AS for a re-issued token;
+		// the principal's authorization is the JWT assertion validated above,
+		// not a DA signature recovered from the DA struct.
+		DelegationAlreadyVerified: true,
 	}, ca.JWTSignOptions{})
 	if err != nil {
 		s.apiErr(w, r, http.StatusBadRequest, "oauth.invalid_grant", fmt.Sprintf("issue access token: %v", err))
@@ -308,6 +312,9 @@ func oauthSignConfigFromCert(issuer *oauthIssuer, caCert *x509.Certificate, subj
 			Capabilities:            aic.Capabilities,
 			DelegationAuthorization: &da,
 		},
+		// Re-issued from a validated JWT assertion; see the note on the other
+		// oauth SignConfig.
+		DelegationAlreadyVerified: true,
 	}, nil
 }
 

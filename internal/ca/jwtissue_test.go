@@ -87,14 +87,15 @@ func TestSignJWT_Golden_EC(t *testing.T) {
 	}
 
 	sc := &SignConfig{
-		CAKey:         caKey,
-		CACert:        caCert,
-		CAName:        "test-ca",
-		Profile:       ProfileAgentProxy,
-		CommonName:    "agent-007",
-		SubjectPubKey: agentKey.Public(),
-		Validity:      1 * time.Hour,
-		AIC:           aic,
+		DelegationAlreadyVerified: true,
+		CAKey:                     caKey,
+		CACert:                    caCert,
+		CAName:                    "test-ca",
+		Profile:                   ProfileAgentProxy,
+		CommonName:                "agent-007",
+		SubjectPubKey:             agentKey.Public(),
+		Validity:                  1 * time.Hour,
+		AIC:                       aic,
 	}
 
 	result, err := SignJWT(sc, JWTSignOptions{})
@@ -190,7 +191,8 @@ func TestSignJWT_RequiresConfig(t *testing.T) {
 
 	// agentId empty → error.
 	_, err = SignJWT(&SignConfig{
-		CAKey: caKey, CACert: caCert, SubjectPubKey: agentKey.Public(),
+		DelegationAlreadyVerified: true,
+		CAKey:                     caKey, CACert: caCert, SubjectPubKey: agentKey.Public(),
 		AIC: &AICConfig{
 			AgentId: "", PrincipalUid: PrincipalUid{Realm: "r", Identifier: "i", KeyHash: ph},
 			DelegationAuthorization: testAICDelegation(),
@@ -206,7 +208,8 @@ func TestSignJWT_RequiresConfig(t *testing.T) {
 		Capabilities:            []Capability{{SchemeId: "std/database-v1", CapabilityId: "SELECT:*"}},
 		DelegationAuthorization: testAICDelegation(),
 	}
-	_, err = SignJWT(&SignConfig{CAKey: caKey, CACert: caCert, AIC: okAIC}, JWTSignOptions{})
+	_, err = SignJWT(&SignConfig{
+		DelegationAlreadyVerified: true, CAKey: caKey, CACert: caCert, AIC: okAIC}, JWTSignOptions{})
 	if err == nil {
 		t.Fatal("expected error when SubjectPubKey is nil (cnf.jkt)")
 	}
@@ -217,7 +220,8 @@ func TestSignJWT_RequiresConfig(t *testing.T) {
 		tooMany[i] = Capability{SchemeId: "s", CapabilityId: "c"}
 	}
 	_, err = SignJWT(&SignConfig{
-		CAKey: caKey, CACert: caCert, SubjectPubKey: agentKey.Public(),
+		DelegationAlreadyVerified: true,
+		CAKey:                     caKey, CACert: caCert, SubjectPubKey: agentKey.Public(),
 		AIC: &AICConfig{
 			AgentId: "agent-009", PrincipalUid: PrincipalUid{Realm: "r", Identifier: "i", KeyHash: ph},
 			Capabilities: tooMany, DelegationAuthorization: testAICDelegation(),
@@ -239,7 +243,8 @@ func TestSignJWTBadNonce(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = SignJWT(&SignConfig{
-		CAKey: caKey, CACert: caCert, SubjectPubKey: agentKey.Public(),
+		DelegationAlreadyVerified: true,
+		CAKey:                     caKey, CACert: caCert, SubjectPubKey: agentKey.Public(),
 		AIC: &AICConfig{
 			AgentId: "agent-010", PrincipalUid: PrincipalUid{Realm: "r", Identifier: "i", KeyHash: ph},
 			Capabilities: []Capability{{SchemeId: "s", CapabilityId: "c"}},
@@ -276,7 +281,8 @@ func TestSignJWT_RepresentativeRequiresDA(t *testing.T) {
 		DelegationMode:          DelegationRepresentative,
 		DelegationAuthorization: testAICDelegation(),
 	}
-	sc := &SignConfig{CAKey: caKey, CACert: caCert, SubjectPubKey: agentKey.Public(), AIC: aic, Validity: time.Hour}
+	sc := &SignConfig{
+		DelegationAlreadyVerified: true, CAKey: caKey, CACert: caCert, SubjectPubKey: agentKey.Public(), AIC: aic, Validity: time.Hour}
 
 	// No DA → reject.
 	_, err = SignJWT(sc, JWTSignOptions{})
@@ -388,7 +394,8 @@ func TestSignJWT_RSA(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := SignJWT(&SignConfig{
-		CAKey: key, CACert: caCert, SubjectPubKey: agentKey.Public(),
+		DelegationAlreadyVerified: true,
+		CAKey:                     key, CACert: caCert, SubjectPubKey: agentKey.Public(),
 		Validity: 30 * time.Minute,
 		AIC: &AICConfig{
 			AgentId: "agent-rsa", PrincipalUid: PrincipalUid{Realm: "r", Identifier: "i", KeyHash: ph},
@@ -431,7 +438,8 @@ func TestSignJWT_JtiRandomL19(t *testing.T) {
 		DelegationMode:          DelegationAuthorized,
 	}
 	sc := &SignConfig{
-		CAKey: caKey, CACert: caCert, CAName: "test-ca",
+		DelegationAlreadyVerified: true,
+		CAKey:                     caKey, CACert: caCert, CAName: "test-ca",
 		Profile: ProfileAgentProxy, CommonName: "agent-l19",
 		SubjectPubKey: agentKey.Public(), Validity: time.Hour, AIC: aic,
 	}

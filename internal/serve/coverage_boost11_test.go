@@ -216,15 +216,16 @@ func TestRevokeByPrincipal(t *testing.T) {
 	agentKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	pu := ca.PrincipalUid{Realm: "pki", Identifier: "victim@example.com", KeyHash: ca.SPKIHash(&agentKey.PublicKey)}
 	sc := &ca.SignConfig{
-		DB:            srv.getDB(),
-		CAKey:         caKey,
-		CACert:        caCert,
-		CAName:        "test-ca",
-		SubjectPubKey: &agentKey.PublicKey,
-		CommonName:    "agent-1",
-		Subject:       &pkix.Name{CommonName: "agent-1", OrganizationalUnit: []string{"gateway:ops"}},
-		Validity:      time.Hour,
-		Profile:       ca.ProfileAgentProxy,
+		DelegationAlreadyVerified: true,
+		DB:                        srv.getDB(),
+		CAKey:                     caKey,
+		CACert:                    caCert,
+		CAName:                    "test-ca",
+		SubjectPubKey:             &agentKey.PublicKey,
+		CommonName:                "agent-1",
+		Subject:                   &pkix.Name{CommonName: "agent-1", OrganizationalUnit: []string{"gateway:ops"}},
+		Validity:                  time.Hour,
+		Profile:                   ca.ProfileAgentProxy,
 		AIC: &ca.AICConfig{
 			AgentId:      "agent-1",
 			PrincipalUid: pu,

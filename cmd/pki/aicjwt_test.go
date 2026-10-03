@@ -71,7 +71,8 @@ func signTestToken(t *testing.T, caCert *x509.Certificate, caKey *ecdsa.PrivateK
 	t.Helper()
 	keyHash := ca.SPKIHash(subjectKey)
 	res, err := ca.SignJWT(&ca.SignConfig{
-		CAKey: caKey, CACert: caCert, SubjectPubKey: subjectKey, Validity: time.Hour,
+		DelegationAlreadyVerified: true,
+		CAKey:                     caKey, CACert: caCert, SubjectPubKey: subjectKey, Validity: time.Hour,
 		AIC: &ca.AICConfig{
 			AgentId:        "agent-jwt",
 			PrincipalUid:   ca.PrincipalUid{Version: 1, Realm: "r", Identifier: "principal-a", KeyHash: keyHash},

@@ -121,7 +121,8 @@ func jwtFor(t *testing.T, alg carrierAlg) string {
 	t.Helper()
 	aicCfg := carrierAICConfig(t, alg)
 	res, err := ca.SignJWT(&ca.SignConfig{
-		CAKey: alg.caKey, CACert: alg.caCert, SubjectPubKey: alg.subject.Public(), Validity: time.Hour,
+		DelegationAlreadyVerified: true,
+		CAKey:                     alg.caKey, CACert: alg.caCert, SubjectPubKey: alg.subject.Public(), Validity: time.Hour,
 		AIC: &aicCfg,
 	}, ca.JWTSignOptions{})
 	if err != nil {

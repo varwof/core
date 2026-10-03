@@ -875,6 +875,7 @@ func TestSign_AgentProxy_WithAIC(t *testing.T) {
 
 	signWithProfile(t, d, caCert, caKey, ProfileAgentProxy, func(sc *SignConfig) {
 		sc.Subject = &pkix.Name{OrganizationalUnit: []string{"gateway:admin"}}
+		sc.DelegationAlreadyVerified = true
 		sc.AIC = &AICConfig{
 			AgentId:                 "agent-001",
 			PrincipalUid:            PrincipalUid{Realm: "local", Identifier: "admin", KeyHash: testAICKeyHash()},

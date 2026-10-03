@@ -35,17 +35,18 @@ func oauthTestAICCert(t *testing.T, srv *Server, caCert *x509.Certificate, caKey
 	}
 	keyHash := ca.SPKIHash(&key.PublicKey)
 	sc := &ca.SignConfig{
-		DB:             srv.getDB(),
-		CAKey:          caKey,
-		CACert:         caCert,
-		CAName:         "test-ca",
-		SubjectPubKey:  &key.PublicKey,
-		CommonName:     "agent-oauth",
-		Subject:        &pkix.Name{CommonName: "agent-oauth", OrganizationalUnit: []string{"gateway:agent"}},
-		Validity:       24 * time.Hour,
-		DefaultCountry: "CN",
-		DefaultOrg:     "Test Org",
-		Profile:        ca.ProfileAgentProxy,
+		DelegationAlreadyVerified: true,
+		DB:                        srv.getDB(),
+		CAKey:                     caKey,
+		CACert:                    caCert,
+		CAName:                    "test-ca",
+		SubjectPubKey:             &key.PublicKey,
+		CommonName:                "agent-oauth",
+		Subject:                   &pkix.Name{CommonName: "agent-oauth", OrganizationalUnit: []string{"gateway:agent"}},
+		Validity:                  24 * time.Hour,
+		DefaultCountry:            "CN",
+		DefaultOrg:                "Test Org",
+		Profile:                   ca.ProfileAgentProxy,
 		AIC: &ca.AICConfig{
 			AgentId:        "agent-oauth",
 			PrincipalUid:   ca.PrincipalUid{Version: 1, Realm: "r", Identifier: "oauth-user", KeyHash: keyHash},
@@ -174,7 +175,8 @@ func TestOAuthTokenJWTBearer(t *testing.T) {
 		RequestedLifetime: 3600,
 	}
 	res, err := ca.SignJWT(&ca.SignConfig{
-		CAKey: caKey, CACert: caCert, SubjectPubKey: &agentKey.PublicKey, Validity: time.Hour,
+		DelegationAlreadyVerified: true,
+		CAKey:                     caKey, CACert: caCert, SubjectPubKey: &agentKey.PublicKey, Validity: time.Hour,
 		AIC: &ca.AICConfig{
 			AgentId:                 "agent-oauth",
 			PrincipalUid:            ca.PrincipalUid{Version: 1, Realm: "r", Identifier: "oauth-user", KeyHash: keyHash},
@@ -215,7 +217,8 @@ func TestOAuthTokenRequiresPoP(t *testing.T) {
 	}
 	keyHash := ca.SPKIHash(&agentKey.PublicKey)
 	res, err := ca.SignJWT(&ca.SignConfig{
-		CAKey: caKey, CACert: caCert, SubjectPubKey: &agentKey.PublicKey, Validity: time.Hour,
+		DelegationAlreadyVerified: true,
+		CAKey:                     caKey, CACert: caCert, SubjectPubKey: &agentKey.PublicKey, Validity: time.Hour,
 		AIC: &ca.AICConfig{
 			AgentId:        "agent-oauth",
 			PrincipalUid:   ca.PrincipalUid{Version: 1, Realm: "r", Identifier: "oauth-user", KeyHash: keyHash},

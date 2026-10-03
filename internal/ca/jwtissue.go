@@ -123,6 +123,10 @@ func SignJWT(sc *SignConfig, opts JWTSignOptions) (*SignJWTResult, error) {
 		if err := VerifyDelegationAuthorization(sc.UserCert, aic, agentSPKI); err != nil {
 			return nil, err
 		}
+	} else if !sc.DelegationAlreadyVerified {
+		// The JWT path always carries a DelegationAuthorization, so without a
+		// signer certificate the caller must assert it verified the DA already.
+		return nil, fmt.Errorf("aicjwt: delegation authorization present but not verified: supply UserCert or set DelegationAlreadyVerified")
 	}
 	if sc.ConsumeDANonce != nil && aic.DelegationAuthorization != nil {
 		if err := sc.ConsumeDANonce(aic.DelegationAuthorization.Nonce); err != nil {

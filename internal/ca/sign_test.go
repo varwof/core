@@ -18,6 +18,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -269,11 +270,12 @@ func TestSignAgentProxy(t *testing.T) {
 	d := newTestDB(t)
 
 	sc := &SignConfig{
-		DB:         d,
-		CAKey:      caKey,
-		CACert:     caCert,
-		Profile:    ProfileAgentProxy,
-		CommonName: "agent-1",
+		DelegationAlreadyVerified: true,
+		DB:                        d,
+		CAKey:                     caKey,
+		CACert:                    caCert,
+		Profile:                   ProfileAgentProxy,
+		CommonName:                "agent-1",
 		Subject: &pkix.Name{
 			CommonName:         "agent-1",
 			OrganizationalUnit: []string{"gateway:admin"},
@@ -342,11 +344,12 @@ func TestSignAgentProxyMaxValidity(t *testing.T) {
 
 	base := func() *SignConfig {
 		return &SignConfig{
-			DB:         d,
-			CAKey:      caKey,
-			CACert:     caCert,
-			Profile:    ProfileAgentProxy,
-			CommonName: "agent-1",
+			DelegationAlreadyVerified: true,
+			DB:                        d,
+			CAKey:                     caKey,
+			CACert:                    caCert,
+			Profile:                   ProfileAgentProxy,
+			CommonName:                "agent-1",
 			Subject: &pkix.Name{
 				CommonName:         "agent-1",
 				OrganizationalUnit: []string{"gateway:admin"},
@@ -411,11 +414,12 @@ func TestSignAgentProxyWithPrincipalAuthorization(t *testing.T) {
 	d := newTestDB(t)
 
 	sc := &SignConfig{
-		DB:         d,
-		CAKey:      caKey,
-		CACert:     caCert,
-		Profile:    ProfileAgentProxy,
-		CommonName: "agent-2",
+		DelegationAlreadyVerified: true,
+		DB:                        d,
+		CAKey:                     caKey,
+		CACert:                    caCert,
+		Profile:                   ProfileAgentProxy,
+		CommonName:                "agent-2",
 		Subject: &pkix.Name{
 			CommonName:         "agent-2",
 			OrganizationalUnit: []string{"gateway:ops"},
@@ -635,15 +639,16 @@ func TestSign_Rule1_AIC_MustBeEndEntity(t *testing.T) {
 	// agent-proxy profile should not produce IsCA=true
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	sc := &SignConfig{
-		DB:            testDB,
-		CAKey:         caKey,
-		CACert:        caCert,
-		CAName:        "test-ca",
-		SubjectPubKey: key.Public(),
-		Profile:       ProfileAgentProxy,
-		CommonName:    "test-agent",
-		Subject:       &pkix.Name{CommonName: "test-agent", OrganizationalUnit: []string{"gateway:admin"}},
-		Validity:      1 * time.Hour,
+		DelegationAlreadyVerified: true,
+		DB:                        testDB,
+		CAKey:                     caKey,
+		CACert:                    caCert,
+		CAName:                    "test-ca",
+		SubjectPubKey:             key.Public(),
+		Profile:                   ProfileAgentProxy,
+		CommonName:                "test-agent",
+		Subject:                   &pkix.Name{CommonName: "test-agent", OrganizationalUnit: []string{"gateway:admin"}},
+		Validity:                  1 * time.Hour,
 		AIC: &AICConfig{
 			AgentId:                 "agent-1",
 			PrincipalUid:            PrincipalUid{Version: 1, Realm: "r", Identifier: "i", KeyHash: testAICKeyHash()},
@@ -668,15 +673,16 @@ func TestSign_Rule2_PrincipalAuthValidation(t *testing.T) {
 	// Rule 2: PrincipalAuthorization grants must cover AIC capabilities
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	sc := &SignConfig{
-		DB:            testDB,
-		CAKey:         caKey,
-		CACert:        caCert,
-		CAName:        "test-ca",
-		SubjectPubKey: key.Public(),
-		Profile:       ProfileAgentProxy,
-		CommonName:    "test-agent",
-		Subject:       &pkix.Name{CommonName: "test-agent", OrganizationalUnit: []string{"gateway:admin"}},
-		Validity:      1 * time.Hour,
+		DelegationAlreadyVerified: true,
+		DB:                        testDB,
+		CAKey:                     caKey,
+		CACert:                    caCert,
+		CAName:                    "test-ca",
+		SubjectPubKey:             key.Public(),
+		Profile:                   ProfileAgentProxy,
+		CommonName:                "test-agent",
+		Subject:                   &pkix.Name{CommonName: "test-agent", OrganizationalUnit: []string{"gateway:admin"}},
+		Validity:                  1 * time.Hour,
 		AIC: &AICConfig{
 			AgentId:      "agent-1",
 			PrincipalUid: PrincipalUid{Version: 1, Realm: "r", Identifier: "i", KeyHash: testAICKeyHash()},
@@ -1205,5 +1211,49 @@ func TestSignSkipDBSerialUniquenessL17(t *testing.T) {
 			t.Fatalf("duplicate serial %q issued in SkipDB mode (L17 guard failed)", s)
 		}
 		seen[s] = struct{}{}
+	}
+}
+
+// TestSign_DARequiresVerificationOrAssertion is the P0-3 regression: an AIC
+// that carries a DelegationAuthorization must not be signed unless the caller
+// either supplies the DA signer certificate (UserCert) or explicitly asserts
+// DelegationAlreadyVerified. The library used to skip the check silently when
+// UserCert was nil, so a caller could mint a certificate whose delegation was
+// never verified.
+func TestSign_DARequiresVerificationOrAssertion(t *testing.T) {
+	caCert, caKey := newTestCA(t)
+	d := newTestDB(t)
+
+	base := func() *SignConfig {
+		return &SignConfig{
+			DB:         d,
+			CAKey:      caKey,
+			CACert:     caCert,
+			Profile:    ProfileAgentProxy,
+			CommonName: "agent-1",
+			Subject: &pkix.Name{
+				CommonName:         "agent-1",
+				OrganizationalUnit: []string{"gateway:admin"},
+			},
+			Validity: 365 * 24 * time.Hour,
+			AIC: &AICConfig{
+				AgentId:                 "agent-1",
+				PrincipalUid:            PrincipalUid{Version: 1, Realm: "varwof", Identifier: "admin@varwof.com", KeyHash: testAICKeyHash()},
+				Capabilities:            []Capability{{SchemeId: "varwof-gateway-v1", CapabilityId: "gateway:admin"}},
+				DelegationAuthorization: testAICDelegation(),
+			},
+		}
+	}
+
+	// No UserCert, no assertion: refuse.
+	if _, err := Sign(base()); err == nil || !strings.Contains(err.Error(), "not verified") {
+		t.Fatalf("unverified DA without UserCert = %v, want a 'not verified' refusal", err)
+	}
+
+	// Explicit assertion: allowed.
+	sc := base()
+	sc.DelegationAlreadyVerified = true
+	if _, err := Sign(sc); err != nil {
+		t.Fatalf("explicit DelegationAlreadyVerified was refused: %v", err)
 	}
 }

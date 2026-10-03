@@ -145,8 +145,8 @@ type SignConfig struct {
 	// no subjectAltName (RFC 5280 §4.1.2.6 / RFC 6125) is rejected at issuance
 	// instead of warn-and-continue. Mirrors RequirePolicy so strict deployments
 	// can opt in without breaking existing CN-only issuance.
-	RequireTLSServerSAN    bool
-	AIC                    *AICConfig                    // Agent Identity Certificate configuration
+	RequireTLSServerSAN bool
+	AIC                 *AICConfig // Agent Identity Certificate configuration
 	// SPIFFEID, when set, is placed in the certificate SAN URIs (RFC 7555
 	// spiffe:// URI) as the workload's SPIFFE identity. It is kept distinct from
 	// AIC.AgentId so the AIC extension can carry the plain agent name (matching
@@ -172,9 +172,18 @@ type SignConfig struct {
 	// AIC.PrincipalUid.KeyHash. When set (and AIC is non-nil), Sign() verifies
 	// the DelegationAuthorization signature at the library layer (M5 fix) — so
 	// library consumers cannot mint AIC certificates carrying unverified DA
-	// evidence. nil skips the check (serve-layer callers that verified already
-	// may leave it unset; supplying it is always safe — verification is idempotent).
+	// evidence.
 	UserCert *x509.Certificate
+
+	// DelegationAlreadyVerified asserts that the caller has already verified
+	// the DelegationAuthorization signature by other means. It is required when
+	// AIC carries a DelegationAuthorization but UserCert is nil: without either,
+	// Sign() refuses rather than minting a certificate whose delegation was
+	// never verified. Set it only where verification genuinely happened
+	// elsewhere (the serve /api/aic/issue path verifies the client's signed
+	// message itself) or where the DA carries no principal signature to verify
+	// (OAuth re-issuance, lab fixtures).
+	DelegationAlreadyVerified bool
 
 	// ConsumeDANonce is an optional anti-replay hook called once with the DA nonce
 	// after DA signature verification passes. Injected by the serve layer (engine or
@@ -431,19 +440,26 @@ func Sign(sc *SignConfig) (*SignResult, error) {
 	// certificate is supplied, the DelegationAuthorization evidence is verified
 	// here — regardless of caller (server API or library consumer). Anti-replay
 	// (nonce consumption) runs after verification when a hook is configured.
+	// When the AIC carries a DelegationAuthorization and no UserCert is supplied,
+	// the caller must assert DelegationAlreadyVerified: otherwise the library
+	// would mint a certificate whose delegation was never checked.
 	// V2 agent SPKI binding: the agent public key DER is computed once and
 	// reused in both the v1 fallback and v2 agentKeyBinding construction.
-	if sc.AIC != nil && sc.UserCert != nil {
-		agentSPKI, _ := x509.MarshalPKIXPublicKey(subjKey)
-		if err := VerifyDelegationAuthorization(sc.UserCert, sc.AIC, agentSPKI); err != nil {
-			return nil, fmt.Errorf("delegation authorization validation: %w", err)
-		}
-		// sc.AIC.Version is mutated in-place by VerifyDelegationAuthorization
-		// (0 → 1 or 2 after negotiation) so BuildAIC uses the effective version.
-		if sc.ConsumeDANonce != nil && sc.AIC.DelegationAuthorization != nil {
-			if err := sc.ConsumeDANonce(sc.AIC.DelegationAuthorization.Nonce); err != nil {
-				return nil, fmt.Errorf("delegation authorization nonce: %w", err)
+	if sc.AIC != nil {
+		if sc.UserCert != nil {
+			agentSPKI, _ := x509.MarshalPKIXPublicKey(subjKey)
+			if err := VerifyDelegationAuthorization(sc.UserCert, sc.AIC, agentSPKI); err != nil {
+				return nil, fmt.Errorf("delegation authorization validation: %w", err)
 			}
+			// sc.AIC.Version is mutated in-place by VerifyDelegationAuthorization
+			// (0 → 1 or 2 after negotiation) so BuildAIC uses the effective version.
+			if sc.ConsumeDANonce != nil && sc.AIC.DelegationAuthorization != nil {
+				if err := sc.ConsumeDANonce(sc.AIC.DelegationAuthorization.Nonce); err != nil {
+					return nil, fmt.Errorf("delegation authorization nonce: %w", err)
+				}
+			}
+		} else if sc.AIC.DelegationAuthorization != nil && !sc.DelegationAlreadyVerified {
+			return nil, fmt.Errorf("delegation authorization present but not verified: supply UserCert or set DelegationAlreadyVerified")
 		}
 	}
 	// Capability registration validation (single source of truth from register):
