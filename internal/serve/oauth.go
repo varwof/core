@@ -146,6 +146,7 @@ func (s *Server) oauthJWTBearer(w http.ResponseWriter, r *http.Request, req oaut
 		ExpectedIssuer:   oauthIssuerID,
 		ExpectedAudience: []string{oauthIssuerID},
 		IssuerKeys:       issuer.IssuerKeys(),
+		PresenterKey:     agentPub,
 	})
 	if err != nil {
 		s.apiErr(w, r, http.StatusBadRequest, "oauth.invalid_grant", fmt.Sprintf("invalid client_assertion: %v", err))

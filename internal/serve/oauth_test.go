@@ -107,10 +107,11 @@ func TestOAuthTokenX509Exchange(t *testing.T) {
 	// The exchanged token must validate against the same CA trust root and
 	// bind the same subject key (cnf.jkt).
 	dec, err := aicjwt.Validate(resp.AccessToken, aicjwt.VerifyOptions{
-		Now:              time.Now(),
-		ExpectedIssuer:   oauthIssuerID,
-		ExpectedAudience: []string{oauthIssuerID},
-		IssuerKeys:       map[string]crypto.PublicKey{ca.SPKISHA256(caCert): caKey.Public()},
+		Now:                      time.Now(),
+		ExpectedIssuer:           oauthIssuerID,
+		ExpectedAudience:         []string{oauthIssuerID},
+		IssuerKeys:               map[string]crypto.PublicKey{ca.SPKISHA256(caCert): caKey.Public()},
+		AllowUnconstrainedBearer: true,
 	})
 	if err != nil {
 		t.Fatalf("validate exchanged token: %v", err)

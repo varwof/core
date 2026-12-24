@@ -39,12 +39,18 @@ func buildAICJWTResolver(cfg *internal.Config) func(token string, r *http.Reques
 			return nil, errors.New("aic-jwt: no configured CA issuers")
 		}
 
-		dec, err := aicjwt.Validate(token, aicjwt.VerifyOptions{
+		vopts := aicjwt.VerifyOptions{
 			Now:              time.Now(),
 			IssuerKeys:       keys,
 			ExpectedIssuer:   aicJWTIssuer,
 			ExpectedAudience: []string{aicJWTIssuer},
-		})
+		}
+		if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+			vopts.PresenterKey = r.TLS.PeerCertificates[0].PublicKey
+		} else {
+			vopts.AllowUnconstrainedBearer = true // explicit bearer mode when no mTLS
+		}
+		dec, err := aicjwt.Validate(token, vopts)
 		if err != nil {
 			return nil, fmt.Errorf("aic-jwt: validate: %w", err)
 		}

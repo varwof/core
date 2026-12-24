@@ -120,10 +120,11 @@ func TestSignJWT_Golden_EC(t *testing.T) {
 
 	// (b) full 11-step validation against CA issuer key.
 	dec, err := aicjwt.Validate(result.Token, aicjwt.VerifyOptions{
-		IssuerKeys:       map[string]crypto.PublicKey{wantKid: caKey.Public()},
-		ExpectedIssuer:   "varwof-core",
-		ExpectedAudience: []string{"varwof-core"},
-		Now:              time.Now(),
+		IssuerKeys:               map[string]crypto.PublicKey{wantKid: caKey.Public()},
+		AllowUnconstrainedBearer: true,
+		ExpectedIssuer:           "varwof-core",
+		ExpectedAudience:         []string{"varwof-core"},
+		Now:                      time.Now(),
 	})
 	if err != nil {
 		t.Fatalf("Validate: %v", err)
@@ -301,7 +302,8 @@ func TestSignJWT_RepresentativeRequiresDA(t *testing.T) {
 	}
 	// The outer token must now validate with the DA present.
 	if _, err := aicjwt.Validate(res.Token, aicjwt.VerifyOptions{
-		IssuerKeys: map[string]crypto.PublicKey{res.Header.Kid: caKey.Public()},
+		IssuerKeys:               map[string]crypto.PublicKey{res.Header.Kid: caKey.Public()},
+		AllowUnconstrainedBearer: true,
 		PrincipalMaterial: &aicjwt.PrincipalKeyMaterial{
 			X5C: []*x509.Certificate{userCert},
 		},
@@ -410,8 +412,9 @@ func TestSignJWT_RSA(t *testing.T) {
 		t.Fatalf("alg = %q, want RS256", res.Alg)
 	}
 	if _, err := aicjwt.Validate(res.Token, aicjwt.VerifyOptions{
-		IssuerKeys: map[string]crypto.PublicKey{res.Header.Kid: key.Public()},
-		Now:        time.Now(),
+		IssuerKeys:               map[string]crypto.PublicKey{res.Header.Kid: key.Public()},
+		AllowUnconstrainedBearer: true,
+		Now:                      time.Now(),
 	}); err != nil {
 		t.Fatalf("validate RSA token: %v", err)
 	}

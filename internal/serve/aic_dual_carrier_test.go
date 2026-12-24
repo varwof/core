@@ -171,10 +171,11 @@ func TestDualCarrierMatrix(t *testing.T) {
 				t.Fatalf("kid %q != CA SPKI hash %q", hdr.Kid, ca.SPKISHA256(c.caCert))
 			}
 			if _, err := aicjwt.Validate(tok, aicjwt.VerifyOptions{
-				Now:              time.Now(),
-				ExpectedIssuer:   "varwof-core",
-				ExpectedAudience: []string{"varwof-core"},
-				IssuerKeys:       map[string]crypto.PublicKey{ca.SPKISHA256(c.caCert): c.caCert.PublicKey},
+				Now:                      time.Now(),
+				ExpectedIssuer:           "varwof-core",
+				ExpectedAudience:         []string{"varwof-core"},
+				IssuerKeys:               map[string]crypto.PublicKey{ca.SPKISHA256(c.caCert): c.caCert.PublicKey},
+				AllowUnconstrainedBearer: true,
 			}); err != nil {
 				t.Fatalf("JWT does not validate with x509 CA key: %v", err)
 			}
