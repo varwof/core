@@ -875,9 +875,10 @@ func (s *Server) apiBatchIssue(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// H2 fix: validate CA scope for batch issuance.
+	// H2 fix: validate CA scope for batch issuance. The request body has
+	// already been decoded, so check against the validated batch CA directly.
 	user, _ := s.authenticate(r)
-	if user != nil && !checkCAScope(user, r, PermCertIssue, cfg) {
+	if user != nil && !checkCAScopeForCA(user, batchCAName, PermCertIssue, cfg) {
 		s.apiErr(w, r, http.StatusForbidden, "api.ca_scope_denied",
 			fmt.Sprintf("CA %q not in your authorized scope", batchCAName))
 		return

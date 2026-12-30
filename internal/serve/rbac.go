@@ -962,53 +962,77 @@ func hasOU(ous []string, target string) bool {
 //  7. Config file fallback match
 //  8. No match → DENY
 func checkCAScope(user *AuthUser, r *http.Request, perm Permission, cfg *internal.Config) bool {
+	if user == nil {
+		return false
+	}
+	if decided, allowed := scopeExemption(user, perm, cfg); decided {
+		return allowed
+	}
+	return scopeMatchesCA(user, extractCANameFromRequest(r), cfg)
+}
+
+// checkCAScopeForCA is the explicit-CA variant used by handlers that have
+// already decoded the request body (for example /api/v1/certs/batch, whose
+// CA lives inside requests[] and is no longer readable from r.Body).
+func checkCAScopeForCA(user *AuthUser, caName string, perm Permission, cfg *internal.Config) bool {
+	if user == nil {
+		return false
+	}
+	if decided, allowed := scopeExemption(user, perm, cfg); decided {
+		return allowed
+	}
+	return scopeMatchesCA(user, caName, cfg)
+}
+
+// scopeExemption handles scope rules that do not depend on the target CA.
+// decided=true means the caller already has the final allow/deny answer.
+func scopeExemption(user *AuthUser, perm Permission, cfg *internal.Config) (decided, allowed bool) {
 	permStr := string(perm)
 
 	// 1. Framework operation exemption: ca:create / ca:delete — only superadmin reaches here
 	//    (requirePerm already checked permissions; only superadmin has ca:create/delete)
 	if permStr == "ca:create" || permStr == "ca:delete" {
-		return true
+		return true, true
 	}
 
 	// 2. Read-only roles: auditor / readonly / reporter → allow all read operations
 	switch user.Role {
 	case "auditor", "readonly", "reporter":
-		return true
+		return true, true
 	}
 
 	// 3. Fixed-scope roles: revoker / auto-renew (policy defines scope=*)
 	if p := auth.GetPolicy(); p != nil {
 		if scopes := p.RoleScope(user.Role); len(scopes) == 1 && scopes[0] == "*" {
-			return true
+			return true, true
 		}
 	}
 
 	// 4. No scope defined → preserve original mode semantics: simple mode allows
 	//    (lightweight deployments never configured scopes, backward compatible);
 	//    enterprise mode denies (default secure). Once a scope is bound (account
-	//    ca_scopes or operator-cert), it is enforced in all permission_mode settings
-	//    (steps 5-8).
+	//    ca_scopes or operator-cert), it is enforced in all permission_mode settings.
 	if len(user.CAScopes) == 0 {
 		if cfg == nil {
-			return false
+			return true, false
 		}
-		return cfg.RBAC.PermissionMode == "simple"
+		return true, cfg.RBAC.PermissionMode == "simple"
 	}
 
 	// 5. scope contains * → allow
 	for _, scope := range user.CAScopes {
 		if scope == "*" {
-			return true
+			return true, true
 		}
 	}
+	return false, false
+}
 
-	// 6. Extract CA name from request
-	caName := extractCANameFromRequest(r)
+func scopeMatchesCA(user *AuthUser, caName string, cfg *internal.Config) bool {
 	if caName == "" {
 		// Cannot determine CA → reject
 		return false
 	}
-
 	// 7. Exact string match against scope list
 	for _, scope := range user.CAScopes {
 		if scope == caName {
@@ -1021,9 +1045,8 @@ func checkCAScope(user *AuthUser, r *http.Request, perm Permission, cfg *interna
 			}
 		}
 	}
-
 	// 8. Config file fallback
-	if cfg.RBAC.CAScopes != nil {
+	if cfg != nil && cfg.RBAC.CAScopes != nil {
 		if roleScopes, ok := cfg.RBAC.CAScopes[user.Role]; ok {
 			for _, scope := range roleScopes {
 				if scope == caName || scope == "*" {

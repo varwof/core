@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varwof/core/internal"
 	"github.com/varwof/engine/db"
 )
 
@@ -189,6 +190,21 @@ func TestCreateSubCARequiresSuperadmin(t *testing.T) {
 	// superadmin (framework role, scope-exempt) can manage any sub-CA.
 	if code := get("test-new-sub", superCert); code != http.StatusOK {
 		t.Errorf("superadmin get business sub-CA: got %d, want 200 (scope-exempt)", code)
+	}
+}
+
+func TestCheckCAScopeForCABatch(t *testing.T) {
+	cfg := &internal.Config{}
+	cfg.RBAC.PermissionMode = "enterprise"
+	user := &AuthUser{Role: "admin", CAScopes: []string{"Varwof Develop CA"}}
+	if !checkCAScopeForCA(user, "Varwof Develop CA", PermCertIssue, cfg) {
+		t.Fatal("scoped admin should be allowed for its batch CA")
+	}
+	if checkCAScopeForCA(user, "Varwof TLS CA", PermCertIssue, cfg) {
+		t.Fatal("scoped admin must be denied for another batch CA")
+	}
+	if checkCAScopeForCA(user, "", PermCertIssue, cfg) {
+		t.Fatal("empty batch CA must be denied")
 	}
 }
 
