@@ -7,8 +7,8 @@
 #
 # Artifacts:
 #   pki-<stamp>.db          — SQLite database (or .dump/.sql.gz for PG/MySQL)
-#   keys-<stamp>.tar.gz     — private keys, public certificates, capability data
-#                             and config/authz/routes/policy files
+#   keys-<stamp>.tar.gz     — private keys, public certificates, CRL files,
+#                             capability data and config/authz/routes/policy files
 #   *.sha256                — checksums for the above
 #
 # If VARWOF_BACKUP_PASSPHRASE_FILE points to a readable passphrase file, the DB
@@ -151,12 +151,40 @@ done
 # metadata). Archive them, plus the small config/authz/policy files needed to
 # restore the service, with their relative layout. umask 077 keeps the archive
 # owner-only.
+# Resolve the configured CRL output directory so CRL files are archived too.
+# healthz reports degraded when the newest CRL is missing or expired; restoring
+# only the DB/keys would otherwise leave a restored host degraded until the
+# next 24h renew tick.
+CRL_OUTDIR="${VARWOF_CRL_OUTPUT_DIR:-}"
+if [ -z "$CRL_OUTDIR" ] && [ -r "$CONFIG" ]; then
+  CRL_OUTDIR="$(python3 - "$CONFIG" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as f:
+        print(json.load(f).get("crl", {}).get("output_dir", ""))
+except Exception:
+    pass
+PY
+)"
+fi
+CRL_REL=""
+if [ -n "$CRL_OUTDIR" ]; then
+  case "$CRL_OUTDIR" in
+    "$PKI_DIR"/*) CRL_REL="./${CRL_OUTDIR#"$PKI_DIR"/}" ;;
+    /*) echo "WARNING: crl.output_dir $CRL_OUTDIR is outside $PKI_DIR; CRL files are not archived" >&2 ;;
+    *) CRL_REL="./${CRL_OUTDIR#./}" ;;
+  esac
+else
+  CRL_REL="./crl"
+fi
+
 umask 077
 KEYS="$OUTDIR/keys-$STAMP.tar.gz"
 if find "$PKI_DIR" -path '*/private/*.key' -type f -print -quit | grep -q .; then
   (cd "$PKI_DIR" && {
       find . -path '*/private/*.key' -type f -print0
       find . -name '*.pem' -type f -print0
+      [ -n "$CRL_REL" ] && [ -d "$CRL_REL" ] && find "$CRL_REL" -type f -name '*.crl' -print0
       [ -d ./capability_schemes ] && find ./capability_schemes -type f -print0
       for f in core.json authz.json routes.json policy.json; do
         [ -f "./$f" ] && printf './%s\0' "$f"

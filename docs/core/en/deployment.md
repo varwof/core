@@ -242,9 +242,22 @@ varwof db backup --output /backup/pki-$(date +%Y%m%d).db
 
 ```bash
 systemctl stop pki
-cp /backup/pki-20260101.db /etc/varwof/core/pki.db
+sudo /usr/local/bin/varwof-core-restore \
+  /var/lib/varwof/backups/pki-20260101-000000.db \
+  /var/lib/varwof/backups/keys-20260101-000000.tar.gz
 systemctl start pki
 ```
+
+`varwof-core-backup` writes the database snapshot (`pki-*`) and a separate
+archive (`keys-*.tar.gz`) containing CA/issuer private keys, public
+certificates, configured CRL output files, capability data, and
+`core.json`/`authz.json`/routes/policy files. `varwof-core-restore` verifies
+checksums, decrypts `.enc` artifacts when `VARWOF_BACKUP_PASSPHRASE_FILE` is
+set, restores the database and extracts the archive, preserving previous
+files under `.pre-restore-<stamp>`. For PostgreSQL/MySQL, restore the dump
+first and run the helper with `--keys-only`. After restore run
+`varwof audit verify` and confirm `/healthz` reports `status: ok` (including
+`crl_status: ok`).
 
 ---
 

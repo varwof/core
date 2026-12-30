@@ -242,9 +242,20 @@ varwof db backup --output /backup/pki-$(date +%Y%m%d).db
 
 ```bash
 systemctl stop pki
-cp /backup/pki-20260101.db /etc/varwof/core/pki.db
+sudo /usr/local/bin/varwof-core-restore \
+  /var/lib/varwof/backups/pki-20260101-000000.db \
+  /var/lib/varwof/backups/keys-20260101-000000.tar.gz
 systemctl start pki
 ```
+
+`varwof-core-backup` 同时生成数据库快照（`pki-*`）和独立归档
+（`keys-*.tar.gz`），归档包含 CA/签发者私钥、公开证书、配置的 CRL 输出文件、
+能力数据以及 `core.json`/`authz.json`/routes/policy 文件。
+`varwof-core-restore` 会校验 sha256，在设置
+`VARWOF_BACKUP_PASSPHRASE_FILE` 时解密 `.enc` 文件，恢复数据库并解包归档，
+原有文件保留在 `.pre-restore-<stamp>` 下。PostgreSQL/MySQL 需先自行恢复
+dump，再以 `--keys-only` 运行该脚本。恢复后执行 `varwof audit verify`，
+并确认 `/healthz` 返回 `status: ok`（包含 `crl_status: ok`）。
 
 ---
 
