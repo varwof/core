@@ -271,6 +271,77 @@ func TestCRLLoopEmptyDB(t *testing.T) {
 	tickCh <- time.Now()
 }
 
+func TestCRLLoopReleasesRenewalLock(t *testing.T) {
+	dir := t.TempDir()
+	d, err := db.Open(dir + "/pki.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	certPath, keyPath := writeCACertKey(t, dir, "crl")
+	caCert, _, err := ca.LoadSigner(certPath, keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.InsertCAMeta(&db.CAMeta{
+		Name: "crlca", CertDER: caCert.Raw, Subject: caCert.Subject.String(),
+		NotBefore: caCert.NotBefore, NotAfter: caCert.NotAfter,
+		KeyAlgorithm: "ecdsa-p256", Fingerprint: db.Fingerprint(caCert.Raw),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(dir, "crl")
+	if err := os.MkdirAll(outDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &internal.Config{
+		CRL: internal.CRLConfig{OutputDir: outDir, ValidityDays: 1},
+		CAs: map[string]internal.CAConfig{"crlca": {Cert: certPath, Key: keyPath}},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	tickCh := make(chan time.Time)
+	done := make(chan struct{})
+	go func() {
+		crlLoop(ctx, d, nil, cfg, tickCh)
+		close(done)
+	}()
+	tickCh <- time.Now()
+	crlPath := filepath.Join(outDir, ca.CRLFilename("crlca", -1, 0))
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, err := os.Stat(crlPath); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("CRL not generated at %s", crlPath)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// The renewal lock must be released after each pass so a standby can take over.
+	lock := d.NewDistLock()
+	for {
+		ok, err := lock.TryLock(ctx, db.LockKeyCRLRenew)
+		if err != nil {
+			t.Fatalf("TryLock after CRL pass: %v", err)
+		}
+		if ok {
+			_ = lock.Unlock(db.LockKeyCRLRenew)
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("CRL renewal lock was not released after generation")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("crlLoop did not stop")
+	}
+}
+
 func TestExpiryLoop(t *testing.T) {
 	tickCh := make(chan time.Time)
 	cfg := internal.DefaultConfig()

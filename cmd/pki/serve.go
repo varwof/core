@@ -373,64 +373,86 @@ func crlLoop(ctx context.Context, database *db.DB, revSrc ca.RevokedEntriesSourc
 		case <-ctx.Done():
 			return
 		case <-tickCh:
-			// Try distributed lock: only one instance generates CRLs
+			if database == nil || cfg == nil {
+				continue
+			}
+			// Try distributed lock: only one instance generates CRLs. Release it
+			// after each pass so a standby can take over on the next tick (and
+			// SQLite file locks are not leaked by a short-lived lock object).
 			lock := database.NewDistLock()
-			locked, _ := lock.TryLock(ctx, db.LockKeyCRLRenew)
+			locked, lockErr := lock.TryLock(ctx, db.LockKeyCRLRenew)
+			if lockErr != nil {
+				slog.Error("crl: acquire renewal lock", "error", lockErr)
+				continue
+			}
 			if !locked {
 				slog.Debug("crl: skipped (another instance holds the lock)")
 				continue
 			}
-			metas, err := database.ListCAMetas()
+			func() {
+				defer func() {
+					if err := lock.Unlock(db.LockKeyCRLRenew); err != nil {
+						slog.Warn("crl: release renewal lock", "error", err)
+					}
+				}()
+				renewCRLs(database, revSrc, cfg, cache)
+			}()
+		}
+	}
+}
+
+// renewCRLs generates and writes one CRL pass for every configured CA. The
+// caller holds LockKeyCRLRenew.
+func renewCRLs(database *db.DB, revSrc ca.RevokedEntriesSource, cfg *internal.Config, cache map[string]*crlSignerCache) {
+	metas, err := database.ListCAMetas()
+	if err != nil {
+		slog.Error("crl: list ca_meta", "error", err)
+		return
+	}
+	for _, m := range metas {
+		caCfg, ok := cfg.CAs[m.Name]
+		if !ok || caCfg.Cert == "" || caCfg.Key == "" {
+			continue
+		}
+		cached, ok := cache[m.Name]
+		if !ok {
+			caCert, caKey, err := ca.LoadSigner(caCfg.Cert, caCfg.Key, secrets.ResolveCAKeyPassword(m.Name, caCfg.Password))
 			if err != nil {
-				slog.Error("crl: list ca_meta", "error", err)
+				slog.Error("crl: load signer", "ca", m.Name, "error", err)
 				continue
 			}
-			for _, m := range metas {
-				caCfg, ok := cfg.CAs[m.Name]
-				if !ok || caCfg.Cert == "" || caCfg.Key == "" {
-					continue
+			cache[m.Name] = &crlSignerCache{caCert: caCert, caKey: caKey}
+			cached = cache[m.Name]
+		}
+		partitions := cfg.CRL.Partitions
+		if partitions <= 1 {
+			partitions = 1
+		}
+		for p := 0; p < partitions; p++ {
+			crlDER, err := ca.GenerateCRL(&ca.CRLConfig{
+				DB:                   database,
+				RevokedEntriesSource: revSrc,
+				CACert:               cached.caCert,
+				CAKey:                cached.caKey,
+				CAName:               m.Name,
+				ValidityDays:         cfg.CRL.ValidityDays,
+				Partition:            p,
+				TotalPartitions:      partitions,
+				NumberStore:          database,
+			})
+			if err != nil {
+				slog.Error("crl: generate", "ca", m.Name, "partition", p, "error", err)
+				continue
+			}
+			if cfg.CRL.OutputDir != "" {
+				filename := ca.CRLFilename(m.Name, p, partitions)
+				path := filepath.Join(cfg.CRL.OutputDir, filename)
+				if err := os.WriteFile(path, crlDER, 0644); err != nil {
+					slog.Error("crl: write file", "path", path, "error", err)
 				}
-				cached, ok := cache[m.Name]
-				if !ok {
-					caCert, caKey, err := ca.LoadSigner(caCfg.Cert, caCfg.Key, secrets.ResolveCAKeyPassword(m.Name, caCfg.Password))
-					if err != nil {
-						slog.Error("crl: load signer", "ca", m.Name, "error", err)
-						continue
-					}
-					cache[m.Name] = &crlSignerCache{caCert: caCert, caKey: caKey}
-					cached = cache[m.Name]
-				}
-				partitions := cfg.CRL.Partitions
-				if partitions <= 1 {
-					partitions = 1
-				}
-				for p := 0; p < partitions; p++ {
-					crlDER, err := ca.GenerateCRL(&ca.CRLConfig{
-						DB:                   database,
-						RevokedEntriesSource: revSrc,
-						CACert:               cached.caCert,
-						CAKey:                cached.caKey,
-						CAName:               m.Name,
-						ValidityDays:         cfg.CRL.ValidityDays,
-						Partition:            p,
-						TotalPartitions:      partitions,
-						NumberStore:          database,
-					})
-					if err != nil {
-						slog.Error("crl: generate", "ca", m.Name, "partition", p, "error", err)
-						continue
-					}
-					if cfg.CRL.OutputDir != "" {
-						filename := ca.CRLFilename(m.Name, p, partitions)
-						path := filepath.Join(cfg.CRL.OutputDir, filename)
-						if err := os.WriteFile(path, crlDER, 0644); err != nil {
-							slog.Error("crl: write file", "path", path, "error", err)
-						}
-					}
-				}
-				slog.Debug("crl: renewed", "ca", m.Name)
 			}
 		}
+		slog.Debug("crl: renewed", "ca", m.Name)
 	}
 }
 
