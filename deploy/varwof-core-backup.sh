@@ -25,6 +25,7 @@ CONFIG="${VARWOF_CORE_CONFIG:-/etc/varwof/core/core.json}"
 PKI_DIR="${VARWOF_CORE_PKI_DIR:-/etc/varwof/core}"
 OUTDIR="${1:-/var/lib/varwof/backups}"
 PASS_FILE="${VARWOF_BACKUP_PASSPHRASE_FILE:-}"
+VARWOF_BIN="${VARWOF_BIN:-/usr/local/bin/varwof}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
 encrypt_artifact() {
@@ -133,7 +134,7 @@ PY
     ;;
   *)
     DB_BACKUP="$OUTDIR/pki-$STAMP.db"
-    /usr/local/bin/varwof --config "$CONFIG" db backup -out "$DB_BACKUP"
+    "$VARWOF_BIN" --config "$CONFIG" db backup -out "$DB_BACKUP"
     ;;
 esac
 DB_BACKUP="$(encrypt_artifact "$DB_BACKUP")"
