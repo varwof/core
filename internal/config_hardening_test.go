@@ -9,6 +9,35 @@ import (
 	"testing"
 )
 
+func TestLoadConfigStrictPermissions(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "core.json")
+	if err := os.WriteFile(path, []byte(`{"config_strict_permissions":true}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("0644 config accepted with config_strict_permissions=true")
+	}
+	if err := os.Chmod(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err != nil {
+		t.Fatalf("0600 config rejected: %v", err)
+	}
+	if err := os.WriteFile(path, []byte(`{}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err != nil {
+		t.Fatalf("default warning mode rejected 0644 config: %v", err)
+	}
+}
+
 func TestValidateRequireTLS(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Serve.RequireTLS = BoolPtr(true)

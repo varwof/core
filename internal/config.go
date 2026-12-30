@@ -25,28 +25,29 @@ import (
 // Config is the top-level configuration for varwof-core.
 // Fields map directly to the JSON config file (see /etc/varwof/core/core.json).
 type Config struct {
-	DB                string                   `json:"db,omitempty"`                 // SQLite/MySQL DSN (e.g. "/etc/varwof/core/pki.db")
-	SQLiteSynchronous string                   `json:"sqlite_synchronous,omitempty"` // SQLite synchronous pragma: NORMAL (default), FULL, OFF, EXTRA
-	Locale            string                   `json:"locale,omitempty"`             // "zh" or "en" (default: auto-detect)
-	TSA               TSAConfig                `json:"tsa,omitempty"`                // Time-Stamp Authority config
-	OCSP              OCSPConfig               `json:"ocsp,omitempty"`               // OCSP responder config
-	CAs               map[string]CAConfig      `json:"cas,omitempty"`                // CA definitions (name → CAConfig)
-	Serve             ServeConfig              `json:"serve,omitempty"`              // HTTP server & TLS listener config
-	Defaults          DefaultsConfig           `json:"defaults,omitempty"`           // Default values for certificate issuance
-	CRL               CRLConfig                `json:"crl,omitempty"`                // CRL generation config
-	Webhook           WebhookConfig            `json:"webhook,omitempty"`            // Webhook notification config
-	KeyEscrow         KeyEscrowConfig          `json:"key_escrow,omitempty"`         // Key escrow (recovery) config
-	CTLog             CTLogConfig              `json:"ct_log,omitempty"`             // Certificate Transparency log config
-	LDAP              ca.LDAPConfig            `json:"ldap,omitempty"`               // LDAP directory integration config
-	Identity          *ca.IdentitySourceConfig `json:"identity,omitempty"`           // Identity-source → certificate automation (identity-user profile)
-	RA                RAConfig                 `json:"ra,omitempty"`                 // Registration Authority workflow config
-	RateLimit         RateLimitConfig          `json:"rate_limit,omitempty"`         // Per-IP rate limiting config
-	PG                db.PGConfig              `json:"pg,omitempty"`                 // PostgreSQL-specific config (pool size, SSL)
-	AutoRenew         AutoRenewConfig          `json:"auto_renew,omitempty"`         // Automatic certificate renewal config
-	Archive           ArchiveConfig            `json:"archive,omitempty"`            // Certificate archival config
-	TrustBridge       TrustBridgeConfig        `json:"trust_bridge,omitempty"`       // Cross-CA trust bridge config
-	SMTP              SMTPConfig               `json:"smtp,omitempty"`               // SMTP notification config
-	Policy            string                   `json:"policy,omitempty"`             // Path to policy JSON file (CN/SAN allow/deny)
+	DB                      string                   `json:"db,omitempty"`                        // SQLite/MySQL DSN (e.g. "/etc/varwof/core/pki.db")
+	SQLiteSynchronous       string                   `json:"sqlite_synchronous,omitempty"`        // SQLite synchronous pragma: NORMAL (default), FULL, OFF, EXTRA
+	ConfigStrictPermissions *bool                    `json:"config_strict_permissions,omitempty"` // Reject world/group-readable config files at load instead of warning
+	Locale                  string                   `json:"locale,omitempty"`                    // "zh" or "en" (default: auto-detect)
+	TSA                     TSAConfig                `json:"tsa,omitempty"`                       // Time-Stamp Authority config
+	OCSP                    OCSPConfig               `json:"ocsp,omitempty"`                      // OCSP responder config
+	CAs                     map[string]CAConfig      `json:"cas,omitempty"`                       // CA definitions (name → CAConfig)
+	Serve                   ServeConfig              `json:"serve,omitempty"`                     // HTTP server & TLS listener config
+	Defaults                DefaultsConfig           `json:"defaults,omitempty"`                  // Default values for certificate issuance
+	CRL                     CRLConfig                `json:"crl,omitempty"`                       // CRL generation config
+	Webhook                 WebhookConfig            `json:"webhook,omitempty"`                   // Webhook notification config
+	KeyEscrow               KeyEscrowConfig          `json:"key_escrow,omitempty"`                // Key escrow (recovery) config
+	CTLog                   CTLogConfig              `json:"ct_log,omitempty"`                    // Certificate Transparency log config
+	LDAP                    ca.LDAPConfig            `json:"ldap,omitempty"`                      // LDAP directory integration config
+	Identity                *ca.IdentitySourceConfig `json:"identity,omitempty"`                  // Identity-source → certificate automation (identity-user profile)
+	RA                      RAConfig                 `json:"ra,omitempty"`                        // Registration Authority workflow config
+	RateLimit               RateLimitConfig          `json:"rate_limit,omitempty"`                // Per-IP rate limiting config
+	PG                      db.PGConfig              `json:"pg,omitempty"`                        // PostgreSQL-specific config (pool size, SSL)
+	AutoRenew               AutoRenewConfig          `json:"auto_renew,omitempty"`                // Automatic certificate renewal config
+	Archive                 ArchiveConfig            `json:"archive,omitempty"`                   // Certificate archival config
+	TrustBridge             TrustBridgeConfig        `json:"trust_bridge,omitempty"`              // Cross-CA trust bridge config
+	SMTP                    SMTPConfig               `json:"smtp,omitempty"`                      // SMTP notification config
+	Policy                  string                   `json:"policy,omitempty"`                    // Path to policy JSON file (CN/SAN allow/deny)
 	// EnforcePolicy, when true, makes an unconfigured issuance policy (policy)
 	// a hard error instead of a warn-and-continue (M4 fix). Default false keeps
 	// backward-compatible behavior; deployments that rely on policy restrictions
@@ -1007,6 +1008,9 @@ func LoadConfig(path string) (*Config, error) {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
 	if fi, statErr := os.Stat(path); statErr == nil && fi.Mode().Perm()&0o077 != 0 {
+		if BoolOr(cfg.ConfigStrictPermissions, false) {
+			return nil, fmt.Errorf("config: %s permissions %04o are broader than 0600/0640 and config_strict_permissions is enabled", path, fi.Mode().Perm())
+		}
 		slog.Warn("config: file permissions are broader than 0600/0640; config may contain secrets", "path", path, "mode", fi.Mode().Perm().String())
 	}
 	cfg.normalizeDefaults()
@@ -1156,6 +1160,9 @@ func MergeConfig(base, override *Config) *Config {
 	}
 	if override.SQLiteSynchronous != "" {
 		c.SQLiteSynchronous = override.SQLiteSynchronous
+	}
+	if override.ConfigStrictPermissions != nil {
+		c.ConfigStrictPermissions = override.ConfigStrictPermissions
 	}
 	if override.Locale != "" {
 		c.Locale = override.Locale

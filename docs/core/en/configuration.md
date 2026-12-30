@@ -21,6 +21,7 @@ varwof init-config > core.json
 |-------|------|---------|-------------|
 | `db` | string | `/var/lib/pki/pki.db` | Database path (SQLite recommended) |
 | `sqlite_synchronous` | string | `NORMAL` | SQLite synchronous pragma: `NORMAL` (default), `FULL`, `OFF`, or `EXTRA` |
+| `config_strict_permissions` | bool | false | Reject `core.json` at load when its permissions are broader than `0600`/`0640` (default warns only) |
 | `db.dialect` | string | `"sqlite3"` | SQL driver: `sqlite3`, `pgx` (PostgreSQL), `mysql` (MariaDB) |
 | `locale` | string | auto | `"zh"` or `"en"` (auto-detect default) |
 | `hierarchy` | string | `"simple"` | `"simple"` (single CA level) or `"complex"` (multi-level CA hierarchy) |

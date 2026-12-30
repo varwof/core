@@ -21,6 +21,7 @@ varwof init-config > core.json
 |------|------|--------|------|
 | `db` | string | `/var/lib/pki/pki.db` | 数据库路径（推荐 SQLite） |
 | `sqlite_synchronous` | string | `NORMAL` | SQLite synchronous pragma：`NORMAL`（默认）、`FULL`、`OFF` 或 `EXTRA` |
+| `config_strict_permissions` | bool | false | 启用后 `core.json` 权限宽于 `0600`/`0640` 时加载直接失败（默认仅告警） |
 | `db.dialect` | string | `"sqlite3"` | SQL 驱动：`sqlite3`、`pgx`（PostgreSQL）、`mysql`（MariaDB） |
 | `locale` | string | 自动 | `"zh"` 或 `"en"`（默认自动检测） |
 | `hierarchy` | string | `"simple"` | `"simple"`（单级 CA）或 `"complex"`（多级 CA 层级） |
