@@ -46,7 +46,7 @@ func cmdImport(cfg *internal.Config, args []string) error {
 		*certDir = filepath.Dir(*indexPath)
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -331,7 +331,7 @@ func cmdImportCA(cfg *internal.Config, args []string) error {
 		password = os.Getenv("PKI_KEY_PASSWORD")
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

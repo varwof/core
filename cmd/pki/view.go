@@ -28,7 +28,7 @@ func cmdViewCert(cfg *internal.Config, args []string) error {
 		return ef("cli.err_ca_and_serial_required")
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

@@ -33,7 +33,7 @@ func cmdAutoRenewHelp() error {
 }
 
 func autoRenewOnce(cfg *internal.Config, args []string) error {
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -92,7 +92,7 @@ func autoRenewDaemon(cfg *internal.Config, args []string) error {
 	defer ticker.Stop()
 
 	for range ticker.C {
-		database, err := db.Open(cfg.DB)
+		database, err := internal.OpenDB(cfg)
 		if err != nil {
 			slog.Error("auto-renew: open db", "error", err)
 			continue

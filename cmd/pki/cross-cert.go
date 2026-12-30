@@ -83,7 +83,7 @@ func cmdCrossCertIssue(cfg *internal.Config, args []string) error {
 		return fmt.Errorf("--issuer and --target are required")
 	}
 
-	d, err := db.Open(cfg.DB)
+	d, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -141,7 +141,7 @@ func cmdCrossCertList(cfg *internal.Config, args []string) error {
 		}
 	}
 
-	d, err := db.Open(cfg.DB)
+	d, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -210,7 +210,7 @@ func cmdCrossCertRevoke(cfg *internal.Config, args []string) error {
 		return err
 	}
 
-	d, err := db.Open(cfg.DB)
+	d, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

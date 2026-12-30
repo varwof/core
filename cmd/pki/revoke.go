@@ -12,7 +12,6 @@ import (
 
 	"github.com/varwof/core/internal"
 	"github.com/varwof/core/internal/ca"
-	"github.com/varwof/engine/db"
 )
 
 func cmdRevoke(cfg *internal.Config, args []string) error {
@@ -25,7 +24,7 @@ func cmdRevoke(cfg *internal.Config, args []string) error {
 	subCA := fs.String("sub-ca", "", "Revoke all valid certs under this sub-CA name")
 	fs.Parse(args)
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

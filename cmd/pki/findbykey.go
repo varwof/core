@@ -18,7 +18,6 @@ import (
 
 	"github.com/varwof/core/internal"
 	"github.com/varwof/core/internal/ca"
-	"github.com/varwof/engine/db"
 )
 
 // cmdFindByKey looks up certificates by SPKI hash (SHA-256 of the PKIX public
@@ -52,7 +51,7 @@ func cmdFindByKey(cfg *internal.Config, args []string) error {
 		}
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

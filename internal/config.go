@@ -25,27 +25,28 @@ import (
 // Config is the top-level configuration for varwof-core.
 // Fields map directly to the JSON config file (see /etc/varwof/core/core.json).
 type Config struct {
-	DB          string                   `json:"db,omitempty"`           // SQLite/MySQL DSN (e.g. "/etc/varwof/core/pki.db")
-	Locale      string                   `json:"locale,omitempty"`       // "zh" or "en" (default: auto-detect)
-	TSA         TSAConfig                `json:"tsa,omitempty"`          // Time-Stamp Authority config
-	OCSP        OCSPConfig               `json:"ocsp,omitempty"`         // OCSP responder config
-	CAs         map[string]CAConfig      `json:"cas,omitempty"`          // CA definitions (name → CAConfig)
-	Serve       ServeConfig              `json:"serve,omitempty"`        // HTTP server & TLS listener config
-	Defaults    DefaultsConfig           `json:"defaults,omitempty"`     // Default values for certificate issuance
-	CRL         CRLConfig                `json:"crl,omitempty"`          // CRL generation config
-	Webhook     WebhookConfig            `json:"webhook,omitempty"`      // Webhook notification config
-	KeyEscrow   KeyEscrowConfig          `json:"key_escrow,omitempty"`   // Key escrow (recovery) config
-	CTLog       CTLogConfig              `json:"ct_log,omitempty"`       // Certificate Transparency log config
-	LDAP        ca.LDAPConfig            `json:"ldap,omitempty"`         // LDAP directory integration config
-	Identity    *ca.IdentitySourceConfig `json:"identity,omitempty"`     // Identity-source → certificate automation (identity-user profile)
-	RA          RAConfig                 `json:"ra,omitempty"`           // Registration Authority workflow config
-	RateLimit   RateLimitConfig          `json:"rate_limit,omitempty"`   // Per-IP rate limiting config
-	PG          db.PGConfig              `json:"pg,omitempty"`           // PostgreSQL-specific config (pool size, SSL)
-	AutoRenew   AutoRenewConfig          `json:"auto_renew,omitempty"`   // Automatic certificate renewal config
-	Archive     ArchiveConfig            `json:"archive,omitempty"`      // Certificate archival config
-	TrustBridge TrustBridgeConfig        `json:"trust_bridge,omitempty"` // Cross-CA trust bridge config
-	SMTP        SMTPConfig               `json:"smtp,omitempty"`         // SMTP notification config
-	Policy      string                   `json:"policy,omitempty"`       // Path to policy JSON file (CN/SAN allow/deny)
+	DB                string                   `json:"db,omitempty"`                 // SQLite/MySQL DSN (e.g. "/etc/varwof/core/pki.db")
+	SQLiteSynchronous string                   `json:"sqlite_synchronous,omitempty"` // SQLite synchronous pragma: NORMAL (default), FULL, OFF, EXTRA
+	Locale            string                   `json:"locale,omitempty"`             // "zh" or "en" (default: auto-detect)
+	TSA               TSAConfig                `json:"tsa,omitempty"`                // Time-Stamp Authority config
+	OCSP              OCSPConfig               `json:"ocsp,omitempty"`               // OCSP responder config
+	CAs               map[string]CAConfig      `json:"cas,omitempty"`                // CA definitions (name → CAConfig)
+	Serve             ServeConfig              `json:"serve,omitempty"`              // HTTP server & TLS listener config
+	Defaults          DefaultsConfig           `json:"defaults,omitempty"`           // Default values for certificate issuance
+	CRL               CRLConfig                `json:"crl,omitempty"`                // CRL generation config
+	Webhook           WebhookConfig            `json:"webhook,omitempty"`            // Webhook notification config
+	KeyEscrow         KeyEscrowConfig          `json:"key_escrow,omitempty"`         // Key escrow (recovery) config
+	CTLog             CTLogConfig              `json:"ct_log,omitempty"`             // Certificate Transparency log config
+	LDAP              ca.LDAPConfig            `json:"ldap,omitempty"`               // LDAP directory integration config
+	Identity          *ca.IdentitySourceConfig `json:"identity,omitempty"`           // Identity-source → certificate automation (identity-user profile)
+	RA                RAConfig                 `json:"ra,omitempty"`                 // Registration Authority workflow config
+	RateLimit         RateLimitConfig          `json:"rate_limit,omitempty"`         // Per-IP rate limiting config
+	PG                db.PGConfig              `json:"pg,omitempty"`                 // PostgreSQL-specific config (pool size, SSL)
+	AutoRenew         AutoRenewConfig          `json:"auto_renew,omitempty"`         // Automatic certificate renewal config
+	Archive           ArchiveConfig            `json:"archive,omitempty"`            // Certificate archival config
+	TrustBridge       TrustBridgeConfig        `json:"trust_bridge,omitempty"`       // Cross-CA trust bridge config
+	SMTP              SMTPConfig               `json:"smtp,omitempty"`               // SMTP notification config
+	Policy            string                   `json:"policy,omitempty"`             // Path to policy JSON file (CN/SAN allow/deny)
 	// EnforcePolicy, when true, makes an unconfigured issuance policy (policy)
 	// a hard error instead of a warn-and-continue (M4 fix). Default false keeps
 	// backward-compatible behavior; deployments that rely on policy restrictions
@@ -509,6 +510,11 @@ func Validate(cfg *Config) error {
 	}
 	if _, err := ca.ParseMigrationDeadline(cfg.PQCMigrationDeadline); err != nil {
 		return fmt.Errorf("config: invalid pqc_migration_deadline: %w", err)
+	}
+	switch strings.ToUpper(strings.TrimSpace(cfg.SQLiteSynchronous)) {
+	case "", "NORMAL", "FULL", "OFF", "EXTRA":
+	default:
+		return fmt.Errorf("config: invalid sqlite_synchronous %q (want NORMAL, FULL, OFF, or EXTRA)", cfg.SQLiteSynchronous)
 	}
 	if BoolOr(cfg.Serve.RequireTLS, false) {
 		if cfg.Serve.TLSCert == "" || cfg.Serve.TLSKey == "" {
@@ -1147,6 +1153,9 @@ func MergeConfig(base, override *Config) *Config {
 	c := *base
 	if override.DB != "" {
 		c.DB = override.DB
+	}
+	if override.SQLiteSynchronous != "" {
+		c.SQLiteSynchronous = override.SQLiteSynchronous
 	}
 	if override.Locale != "" {
 		c.Locale = override.Locale

@@ -20,6 +20,7 @@ varwof init-config > core.json
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
 | `db` | string | `/var/lib/pki/pki.db` | 数据库路径（推荐 SQLite） |
+| `sqlite_synchronous` | string | `NORMAL` | SQLite synchronous pragma：`NORMAL`（默认）、`FULL`、`OFF` 或 `EXTRA` |
 | `db.dialect` | string | `"sqlite3"` | SQL 驱动：`sqlite3`、`pgx`（PostgreSQL）、`mysql`（MariaDB） |
 | `locale` | string | 自动 | `"zh"` 或 `"en"`（默认自动检测） |
 | `hierarchy` | string | `"simple"` | `"simple"`（单级 CA）或 `"complex"`（多级 CA 层级） |

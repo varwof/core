@@ -21,7 +21,7 @@ func cmdUser(cfg *internal.Config, args []string) error {
 	if len(args) < 1 {
 		return ef("cli.err_subcmd_required")
 	}
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return err
 	}
@@ -214,7 +214,7 @@ func cmdToken(cfg *internal.Config, args []string) error {
 	if len(args) < 1 {
 		return ef("cli.err_subcmd_required")
 	}
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return err
 	}
@@ -303,7 +303,7 @@ func cmdTokenRevoke(d *db.DB, args []string) error {
 
 func cmdAudit(cfg *internal.Config, args []string) error {
 	if len(args) > 0 && args[0] == "verify" {
-		database, err := db.Open(cfg.DB)
+		database, err := internal.OpenDB(cfg)
 		if err != nil {
 			return err
 		}
@@ -314,7 +314,7 @@ func cmdAudit(cfg *internal.Config, args []string) error {
 	limit := fs.Int("limit", 50, bundle.T(curLang, "cli.flag_limit"))
 	offset := fs.Int("offset", 0, bundle.T(curLang, "cli.flag_offset"))
 	fs.Parse(args)
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return err
 	}

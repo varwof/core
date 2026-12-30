@@ -11,7 +11,6 @@ import (
 
 	"github.com/varwof/core/internal"
 	"github.com/varwof/core/internal/ca"
-	"github.com/varwof/engine/db"
 )
 
 func cmdRA(cfg *internal.Config, args []string) error {
@@ -79,7 +78,7 @@ func cmdRASubmit(cfg *internal.Config, args []string) error {
 		*cn = parsed.Subject.CommonName
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -110,7 +109,7 @@ func cmdRAList(cfg *internal.Config, args []string) error {
 	status := fs.String("status", "", "filter by status")
 	fs.Parse(args)
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -141,7 +140,7 @@ func cmdRAApprove(cfg *internal.Config, args []string) error {
 		return ef("cli.err_id_required")
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -221,7 +220,7 @@ func cmdRAReject(cfg *internal.Config, args []string) error {
 		return ef("cli.err_id_required")
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -244,7 +243,7 @@ func cmdRAShow(cfg *internal.Config, args []string) error {
 		return ef("cli.err_id_required")
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

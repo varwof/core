@@ -22,7 +22,7 @@ func cmdListCert(cfg *internal.Config, args []string) error {
 	format := fs.String("format", "table", "output format: table, json, csv")
 	fs.Parse(args)
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

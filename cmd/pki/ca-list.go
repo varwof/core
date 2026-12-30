@@ -9,14 +9,13 @@ import (
 	"time"
 
 	"github.com/varwof/core/internal"
-	"github.com/varwof/engine/db"
 )
 
 func cmdCAList(cfg *internal.Config, args []string) error {
 	fs := flag.NewFlagSet("ca-list", flag.ExitOnError)
 	fs.Parse(args)
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

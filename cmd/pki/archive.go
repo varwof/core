@@ -22,7 +22,7 @@ func cmdArchive(cfg *internal.Config, args []string) error {
 	retention := fs.Int("retention", 365, "Archive after N days from expiry/revocation")
 	fs.Parse(args)
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

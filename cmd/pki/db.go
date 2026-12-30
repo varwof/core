@@ -28,7 +28,7 @@ func cmdDBBackup(cfg *internal.Config, args []string) error {
 		backupPath = dbPath + ".backup"
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -50,7 +50,7 @@ func cmdDBMigrate(cfg *internal.Config, args []string) error {
 	dryRun := fs.Bool("dry-run", false, bundle.T(curLang, "cli.flag_dry_run"))
 	fs.Parse(args)
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

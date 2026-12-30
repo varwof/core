@@ -57,7 +57,7 @@ func cmdVerifyPath(cfg *internal.Config, args []string) error {
 		defer database.Close()
 		src = &ca.DBSource{DB: database}
 	} else {
-		database, err := db.Open(cfg.DB)
+		database, err := internal.OpenDB(cfg)
 		if err != nil {
 			return fmt.Errorf("open db: %w", err)
 		}

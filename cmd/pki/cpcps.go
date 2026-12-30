@@ -18,7 +18,6 @@ import (
 	"github.com/go-pdf/fpdf"
 	"github.com/varwof/core/internal"
 	"github.com/varwof/core/internal/ca"
-	"github.com/varwof/engine/db"
 )
 
 type cpcpsCAInfo struct {
@@ -92,7 +91,7 @@ func cmdCPCPS(cfg *internal.Config, args []string) error {
 		return fmt.Errorf("cpcps: unknown format %q (use md or pdf)", *format)
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

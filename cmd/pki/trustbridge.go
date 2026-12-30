@@ -26,7 +26,7 @@ func cmdTrustBridge(cfg *internal.Config, args []string) error {
 		return nil
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

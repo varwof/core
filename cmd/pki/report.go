@@ -11,7 +11,6 @@ import (
 
 	"github.com/go-pdf/fpdf"
 	"github.com/varwof/core/internal"
-	"github.com/varwof/engine/db"
 )
 
 func cmdReport(cfg *internal.Config, args []string) error {
@@ -25,7 +24,7 @@ func cmdReport(cfg *internal.Config, args []string) error {
 		*outPath = fmt.Sprintf("compliance-%s-%s.pdf", *tmpl, time.Now().UTC().Format("20060102"))
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

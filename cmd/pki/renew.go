@@ -16,7 +16,6 @@ import (
 
 	"github.com/varwof/core/internal"
 	"github.com/varwof/core/internal/ca"
-	"github.com/varwof/engine/db"
 )
 
 func cmdRenew(cfg *internal.Config, args []string) error {
@@ -42,7 +41,7 @@ func cmdRenew(cfg *internal.Config, args []string) error {
 		*keyTypeName = cfg.Defaults.KeyType
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

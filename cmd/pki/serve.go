@@ -96,7 +96,7 @@ func cmdServe(cfg *internal.Config, args []string) error {
 		return removeService()
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -1102,7 +1102,7 @@ func reloadConfigNowWithMuxes(cfgPath string, full, public *serve.Server) {
 		}
 	}
 
-	newDB, err := db.Open(merged.DB)
+	newDB, err := internal.OpenDB(merged)
 	if err != nil {
 		slog.Error("reload: open db", "error", err)
 		return

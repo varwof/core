@@ -14,7 +14,6 @@ import (
 
 	"github.com/varwof/core/internal"
 	"github.com/varwof/core/internal/ca"
-	"github.com/varwof/engine/db"
 )
 
 // verifySCTWithKey runs full RFC 6962 §3.2 SCT signature verification when a
@@ -102,7 +101,7 @@ func cmdCTSubmit(cfg *internal.Config, args []string) error {
 	}
 
 	if *caName != "" && *serial != "" {
-		database, err := db.Open(cfg.DB)
+		database, err := internal.OpenDB(cfg)
 		if err != nil {
 			return fmt.Errorf("open db: %w", err)
 		}

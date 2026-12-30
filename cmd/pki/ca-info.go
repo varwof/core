@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/varwof/core/internal"
-	"github.com/varwof/engine/db"
 )
 
 func cmdCAInfo(cfg *internal.Config, args []string) error {
@@ -26,7 +25,7 @@ func cmdCAInfo(cfg *internal.Config, args []string) error {
 		return ef("cli.err_name_required")
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

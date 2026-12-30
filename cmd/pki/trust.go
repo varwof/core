@@ -48,7 +48,7 @@ func cmdTrustImport(cfg *internal.Config, args []string) error {
 	trusted := fs.Bool("trusted", true, "Mark imported anchors as trusted")
 	fs.Parse(args)
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -112,7 +112,7 @@ func cmdTrustList(cfg *internal.Config, args []string) error {
 	algoFilter := fs.String("algo", "", "Filter by key algorithm (RSA/ECDSA/Ed25519)")
 	fs.Parse(args)
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -185,7 +185,7 @@ func cmdTrustInfo(cfg *internal.Config, args []string) error {
 		return fmt.Errorf("--hash is required")
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -233,7 +233,7 @@ func cmdTrustSet(cfg *internal.Config, args []string, trusted bool) error {
 		return fmt.Errorf("--hash is required")
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -263,7 +263,7 @@ func cmdTrustRemove(cfg *internal.Config, args []string) error {
 		return fmt.Errorf("--hash is required")
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -280,7 +280,7 @@ func cmdTrustStats(cfg *internal.Config, args []string) error {
 	fs := flag.NewFlagSet("trust stats", flag.ExitOnError)
 	fs.Parse(args)
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

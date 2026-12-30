@@ -15,7 +15,6 @@ import (
 	"github.com/varwof/core/internal"
 	"github.com/varwof/core/internal/ca"
 	"github.com/varwof/core/internal/secrets"
-	"github.com/varwof/engine/db"
 )
 
 func cmdSubCACreate(cfg *internal.Config, args []string) error {
@@ -33,7 +32,7 @@ func cmdSubCACreate(cfg *internal.Config, args []string) error {
 		return ef("cli.err_subca_name_parent")
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -100,7 +99,7 @@ func cmdSubCAList(cfg *internal.Config, args []string) error {
 	protocol := fs.String("protocol", "", "filter by protocol")
 	fs.Parse(args)
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -132,7 +131,7 @@ func cmdSubCAInfo(cfg *internal.Config, args []string) error {
 		return ef("cli.err_name_required")
 	}
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

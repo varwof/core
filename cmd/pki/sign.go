@@ -20,7 +20,6 @@ import (
 	"github.com/varwof/core/internal/ca"
 	"github.com/varwof/core/internal/signer"
 	"github.com/varwof/core/internal/tsa"
-	"github.com/varwof/engine/db"
 	"github.com/varwof/pkcs7"
 )
 
@@ -198,7 +197,7 @@ func buildTSAConfig(cfg *internal.Config) (*tsa.TSAConfig, error) {
 // Auto-issue an ephemeral signer certificate using the named CA.
 func issueSigner(cfg *internal.Config, caName, chainPath, cn, profileName string) (*x509.Certificate, crypto.Signer, []*x509.Certificate, error) {
 	caInfo := cfg.CAs[caName]
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("open db: %w", err)
 	}

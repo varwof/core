@@ -51,7 +51,7 @@ func serveCmd(cfg *internal.Config, args []string) error {
 	sub := args[0]
 	rest := args[1:]
 
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
@@ -288,7 +288,7 @@ func buildAPIServeTLSConfig(cfg *internal.Config, database *db.DB) (*tls.Config,
 
 // serveFull starts all services on one port (original all-in-one).
 func serveFull(cfg *internal.Config, args []string) error {
-	database, err := db.Open(cfg.DB)
+	database, err := internal.OpenDB(cfg)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
