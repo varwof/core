@@ -55,7 +55,7 @@ publishing.
       key archive, pre-backup flush endpoint `POST /api/v1/admin/flush`,
       restore helper with checksum and decryption support.
 - [x] PQC CRL/OCSP/CMS coverage; Remote HSM raw-message/PSS protocol support.
-- [x] Release: tag `types` v0.9.0, `engine` v0.3.1, `core` v0.6.2; remove
+- [x] Release: tag `types` v0.9.0, `engine` v0.3.2, `core` v0.7.0; remove
       local `replace` directives (core uses published module versions).
 
 ## Checklist
