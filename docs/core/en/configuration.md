@@ -257,6 +257,13 @@ manual overrides only make sense to push `max_pending` deeper.
 | `cache_ttl` | string | `1h` | Cache TTL |
 | `cache_file` | string | `""` | Disk-backed cache file (stateless OCSP nodes) |
 
+In a multi-CA deployment the responder matches each request to its CA using
+`issuerNameHash`/`issuerKeyHash` and reads that CA's certificate status.
+`signer_cert`/`signer_key` is used for a CA only when the signer certificate is
+issued by that CA with the OCSP Signing EKU; otherwise the responder signs that
+CA's responses with the CA's own key. Both forms pass strict RFC 6960
+verification (for example `openssl ocsp` without `-noverify`).
+
 ---
 
 ## `crl` — Certificate Revocation List

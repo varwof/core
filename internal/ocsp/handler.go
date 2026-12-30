@@ -6,7 +6,6 @@ package ocsp
 import (
 	"bytes"
 	"crypto"
-	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -38,6 +37,17 @@ const (
 	ocspStatusUnauth      = 6
 )
 
+// IssuerConfig describes one CA served by the OCSP responder together with
+// the signer authorized to produce responses for that CA. SignerCert/SignerKey
+// may be a delegated OCSP signer issued by CACert, or CACert itself when the
+// CA signs its own responses.
+type IssuerConfig struct {
+	CAName     string
+	CACert     *x509.Certificate
+	SignerCert *x509.Certificate
+	SignerKey  crypto.Signer
+}
+
 type Config struct {
 	DB         *db.DB
 	Engine     func() *engine.Engine // optional memory engine getter; when non-nil and returns non-nil, status reads prefer it and fall back to DB
@@ -45,6 +55,11 @@ type Config struct {
 	CAName     string
 	SignerCert *x509.Certificate
 	SignerKey  crypto.Signer
+	// Issuers enables multi-CA OCSP. When non-empty, requests are matched to a
+	// CA by issuerNameHash/issuerKeyHash and CAName selects the status lookup.
+	// CACert/CAName/SignerCert/SignerKey remain supported as a single-CA
+	// compatibility shorthand and are ignored when Issuers is set.
+	Issuers    []IssuerConfig
 	NextUpdate time.Duration
 	// MetricsHook, if set, is invoked with (caName, status) for each produced
 	// OCSP response, where status is one of "good", "revoked", "unknown".
@@ -96,12 +111,36 @@ func GetCertStatus(db *db.DB, engineFn func() *engine.Engine, caName, serialHex 
 }
 
 type Handler struct {
-	config *Config
-	cache  *Cache
+	config  *Config
+	issuers []IssuerConfig
+	cache   *Cache
 }
 
 func NewHandler(cfg *Config) *Handler {
 	h := &Handler{config: cfg}
+	if len(cfg.Issuers) > 0 {
+		for _, issuer := range cfg.Issuers {
+			if issuer.CAName == "" {
+				issuer.CAName = "issuing"
+			}
+			if issuer.SignerCert == nil && issuer.CACert != nil {
+				issuer.SignerCert = issuer.CACert
+			}
+			h.issuers = append(h.issuers, issuer)
+		}
+	} else if cfg.CACert != nil {
+		name := cfg.CAName
+		if name == "" {
+			name = "issuing"
+		}
+		signerCert := cfg.SignerCert
+		if signerCert == nil {
+			signerCert = cfg.CACert
+		}
+		h.issuers = append(h.issuers, IssuerConfig{
+			CAName: name, CACert: cfg.CACert, SignerCert: signerCert, SignerKey: cfg.SignerKey,
+		})
+	}
 	if cfg.CacheFile != "" {
 		h.cache = NewCache(100000, 24*time.Hour)
 		if err := h.cache.Load(cfg.CacheFile); err != nil {
@@ -219,16 +258,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Extract serial for audit and cache key
+	// Extract serial and resolved issuer for audit and cache validation.
 	serialHex := "unknown"
+	cacheCAName := ""
+	if h.config != nil {
+		cacheCAName = h.config.CAName
+	}
 	if ocspReq, parseErr := ocsp.ParseRequest(reqDER); parseErr == nil {
 		serialHex = fmt.Sprintf("%040X", ocspReq.SerialNumber)
+		if issuer, err := h.resolveIssuer(ocspReq); err == nil {
+			cacheCAName = issuer.CAName
+		}
 	}
 
 	if h.cache != nil {
 		key := cacheKey(reqDER)
 		if cached, ok := h.cache.Get(key); ok {
-			if h.cacheStillValid(serialHex) {
+			if h.cacheStillValid(cacheCAName, serialHex) {
 				h.auditQuery(r, serialHex, "cache-hit")
 				w.Header().Set("Content-Type", "application/ocsp-response")
 				w.WriteHeader(http.StatusOK)
@@ -274,17 +320,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // cacheStillValid re-checks the authoritative status before serving a cached
 // "good" response. It prevents stale cache hits after out-of-band/CLI
 // revocations or in multi-instance deployments where PurgeCert is not called.
-func (h *Handler) cacheStillValid(serialHex string) bool {
+func (h *Handler) cacheStillValid(caName, serialHex string) bool {
 	if serialHex == "" || serialHex == "unknown" || h.config == nil {
 		return true
 	}
 	if h.config.DB == nil && h.config.Engine == nil {
 		return true
 	}
-	if h.config.CAName == "" {
+	if caName == "" {
 		return true
 	}
-	st, err := h.config.getCertStatus(h.config.CAName, serialHex)
+	st, err := h.config.getCertStatus(caName, serialHex)
 	if err != nil || st == nil {
 		return false
 	}
@@ -357,27 +403,19 @@ func (h *Handler) handle(reqDER []byte) ([]byte, error) {
 		return nil, fmt.Errorf("parse request: %w", err)
 	}
 
-	// RFC 6960 §4.1.1 / §3.2: validate issuerNameHash/issuerKeyHash against
-	// the configured CA to prevent cross-CA request confusion. The hash
-	// algorithms match golang.org/x/crypto/ocsp.CreateRequest:
-	//   issuerNameHash = SHA-1(RawSubject)
-	//   issuerKeyHash  = SHA-1(RightAlign(rawPublicKeyBits))
-	if h.config.CACert != nil {
-		expectedNameHash := sha1.Sum(h.config.CACert.RawSubject)
-		if !bytes.Equal(ocspReq.IssuerNameHash, expectedNameHash[:]) {
-			return nil, fmt.Errorf("OCSP request issuerNameHash does not match configured CA")
-		}
-		var pubInfo struct {
-			Algorithm pkix.AlgorithmIdentifier
-			PublicKey asn1.BitString
-		}
-		if _, err := asn1.Unmarshal(h.config.CACert.RawSubjectPublicKeyInfo, &pubInfo); err != nil {
-			return nil, fmt.Errorf("unmarshal CA SPKI: %w", err)
-		}
-		expectedKeyHash := sha1.Sum(pubInfo.PublicKey.RightAlign())
-		if !bytes.Equal(ocspReq.IssuerKeyHash, expectedKeyHash[:]) {
-			return nil, fmt.Errorf("OCSP request issuerKeyHash does not match configured CA")
-		}
+	// RFC 6960 §4.1.1 / §3.2: match issuerNameHash/issuerKeyHash to a
+	// configured CA to prevent cross-CA request confusion. The request's hash
+	// algorithm is used for both hashes and echoed in the response.
+	issuer, err := h.resolveIssuer(ocspReq)
+	if err != nil {
+		return nil, err
+	}
+	if issuer.SignerKey == nil {
+		return nil, fmt.Errorf("ocsp: no signer key configured for CA %q", issuer.CAName)
+	}
+	signerCert := issuer.SignerCert
+	if signerCert == nil {
+		signerCert = issuer.CACert
 	}
 
 	// Extract nonce for echo
@@ -385,9 +423,14 @@ func (h *Handler) handle(reqDER []byte) ([]byte, error) {
 
 	serialHex := fmt.Sprintf("%040X", ocspReq.SerialNumber)
 
-	caName := h.config.CAName
+	caName := issuer.CAName
 	if caName == "" {
 		caName = "issuing"
+	}
+	responderCert := signerCert
+	templateCert := (*x509.Certificate)(nil)
+	if signerCert != nil && issuer.CACert != nil && !signerCert.Equal(issuer.CACert) {
+		templateCert = signerCert
 	}
 	record, err := h.config.getCertStatus(caName, serialHex)
 	if err != nil {
@@ -400,7 +443,8 @@ func (h *Handler) handle(reqDER []byte) ([]byte, error) {
 			NextUpdate:   h.config.nextUpdate(now),
 			// RFC 5019 §2.2.2: a response signed by a delegate of the issuing CA
 			// must carry the responder certificate for in-band validation.
-			Certificate: h.config.SignerCert,
+			Certificate: templateCert,
+			IssuerHash:  ocspReq.HashAlgorithm,
 		}
 		if nonce != nil {
 			template.ExtraExtensions = []pkix.Extension{{Id: oidOCSPNonce, Value: nonce}}
@@ -408,7 +452,7 @@ func (h *Handler) handle(reqDER []byte) ([]byte, error) {
 		if h.config.MetricsHook != nil {
 			h.config.MetricsHook(caName, "unknown")
 		}
-		return createOCSPResponse(h.config.CACert, h.config.SignerCert, template, h.config.SignerKey)
+		return createOCSPResponse(issuer.CACert, responderCert, template, issuer.SignerKey)
 	}
 
 	now := time.Now()
@@ -419,7 +463,8 @@ func (h *Handler) handle(reqDER []byte) ([]byte, error) {
 			SerialNumber: ocspReq.SerialNumber,
 			ThisUpdate:   now,
 			NextUpdate:   h.config.nextUpdate(now),
-			Certificate:  h.config.SignerCert,
+			Certificate:  templateCert,
+			IssuerHash:   ocspReq.HashAlgorithm,
 		}
 		if nonce != nil {
 			template.ExtraExtensions = []pkix.Extension{{Id: oidOCSPNonce, Value: nonce}}
@@ -427,14 +472,15 @@ func (h *Handler) handle(reqDER []byte) ([]byte, error) {
 		if h.config.MetricsHook != nil {
 			h.config.MetricsHook(caName, "expired")
 		}
-		return createOCSPResponse(h.config.CACert, h.config.SignerCert, template, h.config.SignerKey)
+		return createOCSPResponse(issuer.CACert, responderCert, template, issuer.SignerKey)
 	}
 
 	template := ocsp.Response{
 		SerialNumber: ocspReq.SerialNumber,
 		ThisUpdate:   now,
 		NextUpdate:   h.config.nextUpdate(now),
-		Certificate:  h.config.SignerCert,
+		Certificate:  templateCert,
+		IssuerHash:   ocspReq.HashAlgorithm,
 	}
 	if nonce != nil {
 		template.ExtraExtensions = []pkix.Extension{{Id: oidOCSPNonce, Value: nonce}}
@@ -461,5 +507,51 @@ func (h *Handler) handle(reqDER []byte) ([]byte, error) {
 	if h.config.MetricsHook != nil {
 		h.config.MetricsHook(caName, status)
 	}
-	return createOCSPResponse(h.config.CACert, h.config.SignerCert, template, h.config.SignerKey)
+	return createOCSPResponse(issuer.CACert, responderCert, template, issuer.SignerKey)
+}
+
+func (h *Handler) resolveIssuer(req *ocsp.Request) (*IssuerConfig, error) {
+	if req == nil {
+		return nil, errors.New("ocsp: nil request")
+	}
+	for i := range h.issuers {
+		issuer := &h.issuers[i]
+		if issuer.CACert == nil {
+			continue
+		}
+		nameHash, keyHash, err := issuerHashes(issuer.CACert, req.HashAlgorithm)
+		if err != nil {
+			continue
+		}
+		if bytes.Equal(req.IssuerNameHash, nameHash) && bytes.Equal(req.IssuerKeyHash, keyHash) {
+			return issuer, nil
+		}
+	}
+	return nil, errors.New("OCSP request issuerNameHash/issuerKeyHash does not match any configured CA")
+}
+
+func issuerHashes(ca *x509.Certificate, hashAlg crypto.Hash) (nameHash, keyHash []byte, err error) {
+	if ca == nil {
+		return nil, nil, errors.New("ocsp: nil CA certificate")
+	}
+	if hashAlg == 0 {
+		hashAlg = crypto.SHA1
+	}
+	if !hashAlg.Available() {
+		return nil, nil, fmt.Errorf("ocsp: unsupported issuer hash algorithm %v", hashAlg)
+	}
+	var pubInfo struct {
+		Algorithm pkix.AlgorithmIdentifier
+		PublicKey asn1.BitString
+	}
+	if _, err := asn1.Unmarshal(ca.RawSubjectPublicKeyInfo, &pubInfo); err != nil {
+		return nil, nil, fmt.Errorf("ocsp: unmarshal CA SPKI: %w", err)
+	}
+	h := hashAlg.New()
+	h.Write(pubInfo.PublicKey.RightAlign())
+	keyHash = h.Sum(nil)
+	h.Reset()
+	h.Write(ca.RawSubject)
+	nameHash = h.Sum(nil)
+	return nameHash, keyHash, nil
 }

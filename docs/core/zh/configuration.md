@@ -253,6 +253,12 @@ varwof init-config > core.json
 | `cache_ttl` | string | `1h` | 缓存 TTL |
 | `cache_file` | string | `""` | 磁盘后端缓存文件（无状态 OCSP 节点） |
 
+多 CA 部署时，responder 通过请求中的 `issuerNameHash`/`issuerKeyHash` 匹配
+对应 CA 并读取该 CA 的证书状态。`signer_cert`/`signer_key` 仅在该签名证书由
+目标 CA 签发且带 OCSP Signing EKU 时用于该 CA；其他 CA 的响应由该 CA 自身密钥
+签名。两种方式均通过严格的 RFC 6960 验签（例如不带 `-noverify` 的
+`openssl ocsp`）。
+
 ---
 
 ## `crl` — 证书吊销列表

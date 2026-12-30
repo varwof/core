@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,6 +38,7 @@ import (
 	"github.com/varwof/core/internal/tsa"
 	"github.com/varwof/engine/db"
 	"github.com/varwof/engine/engine"
+	pki "github.com/varwof/types"
 )
 
 var (
@@ -478,10 +480,52 @@ func loadOCSPConfig(cfg *internal.Config, database *db.DB) (http.Handler, error)
 	if err != nil {
 		return nil, fmt.Errorf("load OCSP signer: %w", err)
 	}
-	issuingCert, _, err := ca.LoadSigner(cfg.CAs[cfg.Defaults.CA].Cert, cfg.CAs[cfg.Defaults.CA].Key, secrets.ResolveCAKeyPassword(cfg.Defaults.CA, cfg.CAs[cfg.Defaults.CA].Password))
+	defaultCA, ok := cfg.CAs[cfg.Defaults.CA]
+	if !ok {
+		return nil, fmt.Errorf("load issuing CA cert: CA %q not configured", cfg.Defaults.CA)
+	}
+	issuingCert, issuingKey, err := ca.LoadSigner(defaultCA.Cert, defaultCA.Key, secrets.ResolveCAKeyPassword(cfg.Defaults.CA, defaultCA.Password))
 	if err != nil {
 		return nil, fmt.Errorf("load issuing CA cert: %w", err)
 	}
+
+	// Build one responder issuer entry per configured CA. The configured
+	// global OCSP signer is used only for the CA that actually authorized it
+	// (same cert or a delegate issued by that CA with id-kp-OCSPSigning);
+	// every other CA signs its own responses with its CA key. This keeps
+	// /ocsp working for multi-CA deployments and keeps strict client
+	// verification (openssl ocsp without -noverify) valid.
+	names := make([]string, 0, len(cfg.CAs))
+	for name := range cfg.CAs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	issuers := make([]ocsp.IssuerConfig, 0, len(names))
+	for _, name := range names {
+		caCfg := cfg.CAs[name]
+		if caCfg.Cert == "" || caCfg.Key == "" {
+			continue
+		}
+		var caCert *x509.Certificate
+		var caKey crypto.Signer
+		if name == cfg.Defaults.CA {
+			caCert, caKey = issuingCert, issuingKey
+		} else {
+			caCert, caKey, err = ca.LoadSigner(caCfg.Cert, caCfg.Key, secrets.ResolveCAKeyPassword(name, caCfg.Password))
+			if err != nil {
+				slog.Warn("ocsp: skipping CA with unreadable key", "ca", name, "error", err)
+				continue
+			}
+		}
+		signerCert, signerKey := ocspSignerCert, ocspSignerKey
+		if !ocspSignerAuthorizedForCA(caCert, ocspSignerCert) {
+			signerCert, signerKey = caCert, caKey
+		}
+		issuers = append(issuers, ocsp.IssuerConfig{
+			CAName: name, CACert: caCert, SignerCert: signerCert, SignerKey: signerKey,
+		})
+	}
+
 	var ocspNextUpdate time.Duration
 	if cfg.OCSP.NextUpdate != "" {
 		ocspNextUpdate, _ = time.ParseDuration(cfg.OCSP.NextUpdate)
@@ -493,6 +537,7 @@ func loadOCSPConfig(cfg *internal.Config, database *db.DB) (http.Handler, error)
 		CAName:          cfg.Defaults.CA,
 		SignerCert:      ocspSignerCert,
 		SignerKey:       ocspSignerKey,
+		Issuers:         issuers,
 		NextUpdate:      ocspNextUpdate,
 		MetricsHook:     serve.RecordOCSPResponse,
 		CacheFile:       cfg.OCSP.CacheFile,
@@ -511,6 +556,28 @@ func loadOCSPConfig(cfg *internal.Config, database *db.DB) (http.Handler, error)
 	}
 
 	return h, nil
+}
+
+// ocspSignerAuthorizedForCA reports whether signerCert may sign OCSP
+// responses for caCert: either the CA itself or a delegate issued by that CA
+// with the id-kp-OCSPSigning extended key usage. Works for classical and PQC
+// certificate signatures.
+func ocspSignerAuthorizedForCA(caCert, signerCert *x509.Certificate) bool {
+	if caCert == nil || signerCert == nil {
+		return false
+	}
+	if signerCert.Equal(caCert) {
+		return true
+	}
+	if err := pki.CheckSignatureFrom(signerCert, caCert); err != nil {
+		return false
+	}
+	for _, eku := range signerCert.ExtKeyUsage {
+		if eku == x509.ExtKeyUsageOCSPSigning {
+			return true
+		}
+	}
+	return false
 }
 
 // applyKeyBackend configures the pluggable signing backend. When
