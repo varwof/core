@@ -251,6 +251,7 @@ manual overrides only make sense to push `max_pending` deeper.
 | `addr` | string | `:9080` | OCSP listen address |
 | `signer_cert` | string | `/etc/varwof/core/ocsp/ocsp.pem` | Signer certificate |
 | `signer_key` | string | `/etc/varwof/core/ocsp/ocsp.key` | Signer private key |
+| `audit_sample_rate` | float | `1.0` | Fraction (0..1) of OCSP requests written to the audit log; `0` disables per-query OCSP audit |
 | `next_update` | string | `""` | Response nextUpdate duration |
 | `cache_size` | int | 0 | Max cache entries (0=disabled) |
 | `cache_ttl` | string | `1h` | Cache TTL |

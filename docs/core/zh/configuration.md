@@ -247,6 +247,7 @@ varwof init-config > core.json
 | `addr` | string | `:9080` | OCSP 监听地址 |
 | `signer_cert` | string | `/etc/varwof/core/ocsp/ocsp.pem` | 签名证书 |
 | `signer_key` | string | `/etc/varwof/core/ocsp/ocsp.key` | 签名私钥 |
+| `audit_sample_rate` | float | `1.0` | 写入审计日志的 OCSP 请求比例（0..1）；`0` 关闭逐请求 OCSP 审计 |
 | `next_update` | string | `""` | 响应 nextUpdate 持续时间 |
 | `cache_size` | int | 0 | 最大缓存条目（0=禁用） |
 | `cache_ttl` | string | `1h` | 缓存 TTL |

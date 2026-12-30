@@ -309,13 +309,14 @@ type TSAConfig struct {
 
 // OCSPConfig configures the RFC 6960 OCSP responder.
 type OCSPConfig struct {
-	Addr       string `json:"addr,omitempty"`        // OCSP responder listen address (e.g. ":9080")
-	SignerCert string `json:"signer_cert,omitempty"` // OCSP signer certificate PEM file
-	SignerKey  string `json:"signer_key,omitempty"`  // OCSP signer private key PEM file
-	NextUpdate string `json:"next_update,omitempty"` // Next update interval (e.g. "4h")
-	CacheSize  int    `json:"cache_size,omitempty"`  // OCSP response cache size (entries)
-	CacheTTL   string `json:"cache_ttl,omitempty"`   // OCSP cache TTL (e.g. "1h")
-	CacheFile  string `json:"cache_file,omitempty"`  // persisted cache file; when set, the in-memory cache is replaced by a disk-backed cache loaded at startup and re-saved after each response (stateless OCSP node support)
+	Addr            string   `json:"addr,omitempty"`              // OCSP responder listen address (e.g. ":9080")
+	SignerCert      string   `json:"signer_cert,omitempty"`       // OCSP signer certificate PEM file
+	SignerKey       string   `json:"signer_key,omitempty"`        // OCSP signer private key PEM file
+	NextUpdate      string   `json:"next_update,omitempty"`       // Next update interval (e.g. "4h")
+	CacheSize       int      `json:"cache_size,omitempty"`        // OCSP response cache size (entries)
+	CacheTTL        string   `json:"cache_ttl,omitempty"`         // OCSP cache TTL (e.g. "1h")
+	CacheFile       string   `json:"cache_file,omitempty"`        // persisted cache file; when set, the in-memory cache is replaced by a disk-backed cache loaded at startup and re-saved after each response (stateless OCSP node support)
+	AuditSampleRate *float64 `json:"audit_sample_rate,omitempty"` // Fraction (0..1) of OCSP queries written to audit log; nil = 1.0 (all)
 }
 
 // CAConfig defines a single CA's certificate and key paths.
@@ -516,6 +517,9 @@ func Validate(cfg *Config) error {
 	case "", "NORMAL", "FULL", "OFF", "EXTRA":
 	default:
 		return fmt.Errorf("config: invalid sqlite_synchronous %q (want NORMAL, FULL, OFF, or EXTRA)", cfg.SQLiteSynchronous)
+	}
+	if cfg.OCSP.AuditSampleRate != nil && (*cfg.OCSP.AuditSampleRate < 0 || *cfg.OCSP.AuditSampleRate > 1) {
+		return fmt.Errorf("config: ocsp.audit_sample_rate must be between 0 and 1 (got %v)", *cfg.OCSP.AuditSampleRate)
 	}
 	if BoolOr(cfg.Serve.RequireTLS, false) {
 		if cfg.Serve.TLSCert == "" || cfg.Serve.TLSKey == "" {
@@ -1238,6 +1242,9 @@ func MergeConfig(base, override *Config) *Config {
 	}
 	if override.OCSP.CacheFile != "" {
 		c.OCSP.CacheFile = override.OCSP.CacheFile
+	}
+	if override.OCSP.AuditSampleRate != nil {
+		c.OCSP.AuditSampleRate = override.OCSP.AuditSampleRate
 	}
 	if override.Defaults.CA != "" {
 		c.Defaults.CA = override.Defaults.CA

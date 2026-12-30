@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	mrand "math/rand/v2"
 	"net/http"
 	"strings"
 	"time"
@@ -53,6 +54,9 @@ type Config struct {
 	// cold OCSP node (or a node that never contacts the CA database) serve
 	// verified responses from disk without hammering the shared store.
 	CacheFile string
+	// AuditSampleRate is the fraction (0..1) of queries written to the audit
+	// log. nil means 1.0 (all queries).
+	AuditSampleRate *float64
 }
 
 func (c *Config) nextUpdate(now time.Time) time.Time {
@@ -225,7 +229,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		key := cacheKey(reqDER)
 		if cached, ok := h.cache.Get(key); ok {
 			if h.cacheStillValid(serialHex) {
-				auditOCSPQuery(h.config.DB, r, serialHex, "cache-hit")
+				h.auditQuery(r, serialHex, "cache-hit")
 				w.Header().Set("Content-Type", "application/ocsp-response")
 				w.WriteHeader(http.StatusOK)
 				w.Write(cached)
@@ -239,7 +243,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	respDER, err := h.handle(reqDER)
 	if err != nil {
-		auditOCSPQuery(h.config.DB, r, serialHex, "error")
+		h.auditQuery(r, serialHex, "error")
 		slog.Error("ocsp: handle", "serial", serialHex, "err", err)
 		writeOCSPError(w, ocspStatusInternal)
 		return
@@ -260,7 +264,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	auditOCSPQuery(h.config.DB, r, serialHex, "success")
+	h.auditQuery(r, serialHex, "success")
 
 	w.Header().Set("Content-Type", "application/ocsp-response")
 	w.WriteHeader(http.StatusOK)
@@ -291,12 +295,22 @@ func (h *Handler) cacheStillValid(serialHex string) bool {
 	return true
 }
 
-func auditOCSPQuery(database *db.DB, r *http.Request, serial, status string) {
-	if database == nil {
+func (h *Handler) auditQuery(r *http.Request, serial, status string) {
+	if h.config == nil || h.config.DB == nil {
+		return
+	}
+	rate := 1.0
+	if h.config.AuditSampleRate != nil {
+		rate = *h.config.AuditSampleRate
+	}
+	if rate <= 0 {
+		return
+	}
+	if rate < 1 && mrand.Float64() >= rate {
 		return
 	}
 	detail := fmt.Sprintf("serial=%s status=%s", serial, status)
-	if err := database.LogAudit("ocsp", r.RemoteAddr, r.Method, "/ocsp", "ocsp_query", detail); err != nil {
+	if err := h.config.DB.LogAudit("ocsp", r.RemoteAddr, r.Method, "/ocsp", "ocsp_query", detail); err != nil {
 		slog.Warn("ocsp: audit log write failed", "serial", serial, "error", err)
 	}
 }

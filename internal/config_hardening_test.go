@@ -9,6 +9,20 @@ import (
 	"testing"
 )
 
+func TestValidateOCSPAuditSampleRate(t *testing.T) {
+	cfg := DefaultConfig()
+	bad := 1.5
+	cfg.OCSP.AuditSampleRate = &bad
+	if err := Validate(&cfg); err == nil {
+		t.Fatal("audit_sample_rate > 1 accepted")
+	}
+	ok := 0.25
+	cfg.OCSP.AuditSampleRate = &ok
+	if err := Validate(&cfg); err != nil {
+		t.Fatalf("valid audit_sample_rate rejected: %v", err)
+	}
+}
+
 func TestLoadConfigStrictPermissions(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "core.json")

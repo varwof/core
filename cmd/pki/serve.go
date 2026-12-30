@@ -487,15 +487,16 @@ func loadOCSPConfig(cfg *internal.Config, database *db.DB) (http.Handler, error)
 		ocspNextUpdate, _ = time.ParseDuration(cfg.OCSP.NextUpdate)
 	}
 	h := ocsp.NewHandler(&ocsp.Config{
-		DB:          database,
-		Engine:      fullMuxEngine,
-		CACert:      issuingCert,
-		CAName:      cfg.Defaults.CA,
-		SignerCert:  ocspSignerCert,
-		SignerKey:   ocspSignerKey,
-		NextUpdate:  ocspNextUpdate,
-		MetricsHook: serve.RecordOCSPResponse,
-		CacheFile:   cfg.OCSP.CacheFile,
+		DB:              database,
+		Engine:          fullMuxEngine,
+		CACert:          issuingCert,
+		CAName:          cfg.Defaults.CA,
+		SignerCert:      ocspSignerCert,
+		SignerKey:       ocspSignerKey,
+		NextUpdate:      ocspNextUpdate,
+		MetricsHook:     serve.RecordOCSPResponse,
+		CacheFile:       cfg.OCSP.CacheFile,
+		AuditSampleRate: cfg.OCSP.AuditSampleRate,
 	})
 
 	if cfg.OCSP.CacheFile == "" && cfg.OCSP.CacheSize > 0 {
