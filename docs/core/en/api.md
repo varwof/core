@@ -146,6 +146,11 @@ curl -s -X POST http://localhost:8443/api/v1/cert/root/<serial>/revoke \
 
 ### Batch Revocation
 
+Batch and principal revocation require the `cert:revoke` permission and the
+`admin` or `superadmin` role. When the caller carries a CA scope, entries or
+certificates outside that scope are rejected; `POST /api/v1/cert/{ca}/{serial}/revoke`
+cascade revocation is bounded by the same scope.
+
 ```bash
 curl -s -X POST http://localhost:8443/api/v1/certs/revoke-batch \
   -H "X-Auth-Token: <token>" \

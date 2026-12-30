@@ -908,10 +908,10 @@ paths:
   /api/v1/certs/revoke-batch:
     post:
       summary: Bulk-revoke a large set of certificates (revocation storm)
-      x-permission: "user:revoke-all"
+      x-permission: "cert:revoke"
       x-allow-aic: false
       security:
-        - BearerAuth: [user:revoke-all]
+        - BearerAuth: [cert:revoke]
       description: >-
         Revokes many certificates in one call. With the memory engine enabled
         the batch lands in memory under a single lock ("memory is truth" —

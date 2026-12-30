@@ -984,6 +984,22 @@ func checkCAScopeForCA(user *AuthUser, caName string, perm Permission, cfg *inte
 	return scopeMatchesCA(user, caName, cfg)
 }
 
+// revocationScope classifies the caller's CA scope for bulk/principal
+// revocation. unrestricted means every CA is allowed; denied means the
+// caller's policy permits none; both false means the caller is restricted to
+// user.CAScopes and callers must check each target CA with scopeMatchesCA.
+// user == nil preserves direct-handler unit tests (HTTP routes authenticate
+// before dispatch).
+func revocationScope(user *AuthUser, perm Permission, cfg *internal.Config) (unrestricted, denied bool) {
+	if user == nil {
+		return true, false
+	}
+	if decided, allowed := scopeExemption(user, perm, cfg); decided {
+		return allowed, !allowed
+	}
+	return false, false
+}
+
 // scopeExemption handles scope rules that do not depend on the target CA.
 // decided=true means the caller already has the final allow/deny answer.
 func scopeExemption(user *AuthUser, perm Permission, cfg *internal.Config) (decided, allowed bool) {

@@ -802,8 +802,9 @@ func (s *Server) apiRevokeCert(w http.ResponseWriter, r *http.Request, caName, s
 			reason = r
 		}
 	}
-	// cascade revoke: also revoke agent certs with same PrincipalUid
-	cascaded, err := s.revokeWithCascade(caName, serial, reason)
+	// cascade revoke: also revoke agent certs with same PrincipalUid,
+	// bounded by the caller's CA scope.
+	cascaded, err := s.revokeWithCascade(caName, serial, reason, s.requestAuthUser(r), s.getConfig())
 	if err != nil {
 		s.apiErr(w, r, http.StatusInternalServerError, "api.revoke_failed", err.Error())
 		return
@@ -861,7 +862,14 @@ func (s *Server) apiUserRevokeAll(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	count, err := s.revokeByPrincipalUid(aic.PrincipalUid.String(), reason)
+	cfg := s.getConfig()
+	user := s.requestAuthUser(r)
+	unrestricted, denied := revocationScope(user, PermCertRevoke, cfg)
+	if denied {
+		s.apiErr(w, r, http.StatusForbidden, "api.ca_scope_denied", "permission denied for this CA")
+		return
+	}
+	count, err := s.revokeByPrincipalUidForScope(aic.PrincipalUid.String(), reason, user, cfg, unrestricted)
 	if err != nil {
 		s.apiErr(w, r, http.StatusInternalServerError, "api.revoke_all_failed", err.Error())
 		return
@@ -902,7 +910,14 @@ func (s *Server) apiRevokeByPrincipal(w http.ResponseWriter, r *http.Request) {
 			reason = r
 		}
 	}
-	count, err := s.revokeByPrincipalUid(req.PrincipalUid, reason)
+	cfg := s.getConfig()
+	user := s.requestAuthUser(r)
+	unrestricted, denied := revocationScope(user, PermCertRevoke, cfg)
+	if denied {
+		s.apiErr(w, r, http.StatusForbidden, "api.ca_scope_denied", "permission denied for this CA")
+		return
+	}
+	count, err := s.revokeByPrincipalUidForScope(req.PrincipalUid, reason, user, cfg, unrestricted)
 	if err != nil {
 		s.apiErr(w, r, http.StatusInternalServerError, "api.revoke_failed", err.Error())
 		return
@@ -981,6 +996,23 @@ func (s *Server) apiRevokeCertsBatch(w http.ResponseWriter, r *http.Request) {
 	if len(req.Entries) == 0 {
 		s.apiErr(w, r, http.StatusBadRequest, "api.batch_empty", "")
 		return
+	}
+
+	cfg := s.getConfig()
+	user := s.requestAuthUser(r)
+	unrestricted, denied := revocationScope(user, PermCertRevoke, cfg)
+	if denied {
+		s.apiErr(w, r, http.StatusForbidden, "api.ca_scope_denied", "permission denied for this CA")
+		return
+	}
+	if !unrestricted {
+		for _, e := range req.Entries {
+			if e.CA != "" && !scopeMatchesCA(user, e.CA, cfg) {
+				s.apiErr(w, r, http.StatusForbidden, "api.ca_scope_denied",
+					fmt.Sprintf("CA %q not in your authorized scope", e.CA))
+				return
+			}
+		}
 	}
 
 	entries := make([]db.RevokeBatchEntry, 0, len(req.Entries))

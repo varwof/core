@@ -222,7 +222,7 @@ func TestEngineRevokeCascadeInMemory(t *testing.T) {
 // TestEngineRevokeByPrincipal verifies batch revocation by PrincipalUid in engine mode.
 func TestEngineRevokeByPrincipal(t *testing.T) {
 	srv, _, h := newTestServerWithEngine(t)
-	fx := newMTLSSuperAdminFixture(t, h, "user:revoke-all")
+	fx := newMTLSSuperAdminFixture(t, h, "cert:revoke", "user:revoke-all")
 
 	e := srv.Engine()
 	if e == nil {
@@ -863,7 +863,7 @@ func TestEngineRevokeCertsBatchMemoryTruth(t *testing.T) {
 	// Batch revocation requires the superadmin management certificate (strict
 	// routes: require_role superadmin/admin); a plain token resolves to the
 	// operator role and is correctly rejected.
-	fx := newMTLSSuperAdminFixture(t, h, "user:revoke-all")
+	fx := newMTLSSuperAdminFixture(t, h, "cert:revoke", "user:revoke-all")
 	rreq, _ := http.NewRequest(http.MethodPost, fx.Server.URL+"/api/v1/certs/revoke-batch", bytes.NewReader(body))
 	rreq.Header.Set("Content-Type", "application/json")
 	rsp, err := fx.Client.Do(rreq)

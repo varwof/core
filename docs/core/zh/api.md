@@ -146,6 +146,10 @@ curl -s -X POST http://localhost:8443/api/v1/cert/root/<serial>/revoke \
 
 ### 批量吊销
 
+批量吊销与按 PrincipalUid 吊销需要 `cert:revoke` 权限以及 `admin` 或
+`superadmin` 角色。调用方带有 CA scope 时，超出该 scope 的条目或证书会被拒绝；
+`POST /api/v1/cert/{ca}/{serial}/revoke` 的级联吊销同样受该 scope 约束。
+
 ```bash
 curl -s -X POST http://localhost:8443/api/v1/certs/revoke-batch \
   -H "X-Auth-Token: <token>" \

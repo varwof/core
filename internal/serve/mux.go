@@ -514,6 +514,16 @@ func (s *Server) getIdentitySource() ca.IdentitySource {
 // getEngine returns the resident memory engine, or nil when disabled.
 func (s *Server) getEngine() *engine.Engine { return s.enginePtr.Load() }
 
+// requestAuthUser returns the already-authenticated user attached by the
+// route middleware, falling back to authentication for direct handler calls.
+func (s *Server) requestAuthUser(r *http.Request) *AuthUser {
+	if u, ok := r.Context().Value(userCtxKey).(*AuthUser); ok && u != nil {
+		return u
+	}
+	u, _ := s.authenticate(r)
+	return u
+}
+
 // Engine returns the resident memory engine, or nil when disabled. Exported
 // for wiring read-side lookups (OCSP, metrics) outside the package.
 func (s *Server) Config() *internal.Config { return s.cfgPtr.Load() }
@@ -880,10 +890,72 @@ func (s *Server) revokeCertsBatch(entries []db.RevokeBatchEntry) (int, error) {
 	return revoked, nil
 }
 
+// listActivePrincipalCerts returns active certificates owned by a principal,
+// merging the memory engine and DB so out-of-band records are included.
+func (s *Server) listActivePrincipalCerts(uid string) ([]*db.CertRecord, error) {
+	seen := make(map[string]struct{})
+	var recs []*db.CertRecord
+	add := func(r *db.CertRecord) {
+		if r == nil {
+			return
+		}
+		key := r.CAName + "\x00" + r.SerialNumber
+		if _, ok := seen[key]; ok {
+			return
+		}
+		seen[key] = struct{}{}
+		recs = append(recs, r)
+	}
+	if e := s.getEngine(); e != nil {
+		list, _, _, err := e.ListCertsByPrincipalUid(uid, "V", 0, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range list {
+			add(r)
+		}
+	}
+	if d := s.getDB(); d != nil {
+		list, err := d.ListCertsByPrincipalUid(uid, "V")
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range list {
+			add(r)
+		}
+	}
+	return recs, nil
+}
+
+// revokeByPrincipalUidForScope revokes a principal's active certificates,
+// optionally restricted to the caller's CA scope. Unrestricted callers keep
+// the fast engine/DB bulk path.
+func (s *Server) revokeByPrincipalUidForScope(uid string, reason int, user *AuthUser, cfg *internal.Config, unrestricted bool) (int, error) {
+	if unrestricted {
+		return s.revokeByPrincipalUid(uid, reason)
+	}
+	recs, err := s.listActivePrincipalCerts(uid)
+	if err != nil {
+		return 0, err
+	}
+	entries := make([]db.RevokeBatchEntry, 0, len(recs))
+	for _, rec := range recs {
+		if !scopeMatchesCA(user, rec.CAName, cfg) {
+			continue
+		}
+		entries = append(entries, db.RevokeBatchEntry{CA: rec.CAName, Serial: rec.SerialNumber, Reason: reason})
+	}
+	if len(entries) == 0 {
+		return 0, nil
+	}
+	return s.revokeCertsBatch(entries)
+}
+
 // revokeWithCascade revokes a certificate and cascade-revokes all agent
 // certificates with the same PrincipalUid. Mirrors ca.RevokeWithCascade but
-// routes writes through the memory engine when enabled.
-func (s *Server) revokeWithCascade(caName, serial string, reason int) (int, error) {
+// routes writes through the memory engine when enabled. Cascade revocation is
+// bounded by the caller's CA scope.
+func (s *Server) revokeWithCascade(caName, serial string, reason int, user *AuthUser, cfg *internal.Config) (int, error) {
 	normalized, err := ca.NormalizeSerial(serial)
 	if err != nil {
 		return 0, fmt.Errorf("normalize serial: %w", err)
@@ -907,7 +979,11 @@ func (s *Server) revokeWithCascade(caName, serial string, reason int) (int, erro
 	if principalUid == "" {
 		return 0, nil // no AIC on revoked cert, no cascade
 	}
-	cascaded, err := s.revokeByPrincipalUid(principalUid, reason)
+	unrestricted, denied := revocationScope(user, PermCertRevoke, cfg)
+	if denied {
+		return 0, fmt.Errorf("revocation scope denied")
+	}
+	cascaded, err := s.revokeByPrincipalUidForScope(principalUid, reason, user, cfg, unrestricted)
 	if err != nil {
 		return 0, err
 	}

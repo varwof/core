@@ -67,6 +67,34 @@ func TestDefaultRulesCsrK8sIssueEndpoints(t *testing.T) {
 	}
 }
 
+// Revocation endpoints: per-certificate, principal and batch revocation must
+// be gated by cert:revoke (not the global user:revoke-all permission), so
+// CA-scoped admins can revoke within their scope while handlers enforce the
+// per-CA scope filter.
+func TestDefaultRulesRevocationEndpoints(t *testing.T) {
+	rr := LoadDefaultRouteRules()
+	if rr == nil {
+		t.Fatal("LoadDefaultRouteRules() = nil")
+	}
+	cases := []struct {
+		path string
+		want string
+	}{
+		{"/api/v1/cert/test-ca/AA/revoke", "cert:revoke"},
+		{"/api/v1/certs/revoke-by-principal", "cert:revoke"},
+		{"/api/v1/certs/revoke-batch", "cert:revoke"},
+	}
+	for _, c := range cases {
+		rule, _ := rr.MatchWithParams("POST", c.path)
+		if rule == nil {
+			t.Fatalf("POST %s: no rule matched", c.path)
+		}
+		if rule.Permission != c.want {
+			t.Errorf("POST %s: permission = %q, want %q", c.path, rule.Permission, c.want)
+		}
+	}
+}
+
 // S4: gateway management endpoints must require agent:manage / user:revoke-all,
 // not fall through to the /api/** → ca:list catch-all.
 func TestDefaultRulesGatewayEndpoints(t *testing.T) {
