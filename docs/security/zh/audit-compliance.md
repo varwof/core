@@ -26,6 +26,9 @@ LogAudit(username, remote_ip, method, path, detail)   // username = 认证主体
 |------|------|
 | CLI：`pki audit --limit 50 --offset 0` | 表格输出（ID, 时间, 用户, 方法, 路径, 明细） |
 | CLI：`pki audit verify` | 重算并校验 Merkle 链完整性（断链报错并指出条目） |
+| CLI：`pki audit head` | 输出当前链尾条目 ID、时间、哈希与总条目数 |
+| CLI：`pki audit anchor --out anchor.json [--cert signer.pem --key signer.key]` | 先完整校验审计链，再导出已验证链尾的 JSON 锚点；可选输出分离式 CMS 签名 `anchor.json.p7s` |
+| CLI：`pki audit anchor-verify --file anchor.json [--cert signer.pem]` | 校验锚点 JSON 与分离式 CMS 签名，并可选固定签名者证书 |
 | REST：`GET /api/v1/audit?limit=&offset=` | JSON 分页查询（superadmin / audit 权限） |
 
 ## 3. 完整性（AUTH-016）
@@ -34,6 +37,9 @@ LogAudit(username, remote_ip, method, path, detail)   // username = 认证主体
 - `audit_verify.enabled=true`（默认）周期校验，`interval` 默认 24h；发现断链记录
   warning 与首条异常条目 ID。
 - 应对外部改库：备份介质中的审计块另行校验；恢复后执行 `pki audit verify`。
+- 外部锚定：`pki audit anchor` 会先流式校验整条链再导出链尾哈希，校验失败时拒绝写锚点。
+  将锚点保存在 WORM/对象存储或外部日志中，使整库重写仍可被发现；需要域外可归属时，
+  用 CA/管理员私钥对锚点签名。
 
 ## 4. 隐私掩码（数据最小化）
 

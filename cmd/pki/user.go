@@ -302,21 +302,28 @@ func cmdTokenRevoke(d *db.DB, args []string) error {
 }
 
 func cmdAudit(cfg *internal.Config, args []string) error {
-	if len(args) > 0 && (args[0] == "verify" || args[0] == "head") {
+	if len(args) > 0 && args[0] == "anchor-verify" {
+		return cmdAuditAnchorVerify(args[1:])
+	}
+	if len(args) > 0 && (args[0] == "verify" || args[0] == "head" || args[0] == "anchor") {
 		database, err := internal.OpenDB(cfg)
 		if err != nil {
 			return err
 		}
 		defer database.Close()
-		if args[0] == "head" {
+		switch args[0] {
+		case "anchor":
+			return cmdAuditAnchor(cfg, database, args[1:])
+		case "head":
 			id, ts, hash, count, err := database.AuditChainHead()
 			if err != nil {
 				return err
 			}
 			fmt.Printf("entries=%d id=%d timestamp=%s hash=%s\n", count, id, ts, hash)
 			return nil
+		default:
+			return cmdAuditVerify(database)
 		}
-		return cmdAuditVerify(database)
 	}
 	fs := flag.NewFlagSet("audit", flag.ExitOnError)
 	limit := fs.Int("limit", 50, bundle.T(curLang, "cli.flag_limit"))

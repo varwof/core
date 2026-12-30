@@ -166,7 +166,7 @@ _goca_completions() {
 			COMPREPLY=($(compgen -W "--config --username --description --id" -- "$cur"))
 			;;
 		audit)
-			COMPREPLY=($(compgen -W "--config --limit --offset verify" -- "$cur"))
+			COMPREPLY=($(compgen -W "--config --limit --offset verify head anchor anchor-verify --out --file --sig --cert --key --chain --password" -- "$cur"))
 			;;
 		ra)
 			COMPREPLY=($(compgen -W "--config submit list approve reject show --csr --cn --san --profile --ca --id --comment --reason" -- "$cur"))
@@ -262,7 +262,7 @@ _goca() {
         ct) _arguments '2: :->ct-sub' ;;
         user) _arguments '--username[username]' '--password[password]' '--role[role]' ;;
         token) _arguments '--username[username]' '--description[description]' '--id[token ID]' ;;
-        audit) _arguments '--limit[max entries]' '--offset[offset]' 'verify[verify audit hash chain]' ;;
+        audit) _arguments '--limit[max entries]' '--offset[offset]' 'verify[verify audit hash chain]' 'head[show audit chain head]' 'anchor[write verified audit anchor]' 'anchor-verify[verify a signed audit anchor]' ;;
         ra) _arguments '--csr[CSR file]:file:_files' '--cn[common name]' '--san[SAN list]' '--profile[profile]' '--ca[CA name]' '--approvals[required approvals]' '--id[request ID]' '--comment[approval comment]' '--reason[rejection reason]' ;;
         recover) _arguments '--serial[serial number]' '--ca[CA name]' '--out[output key path]:file:_files' '--admin-key[admin key path]:file:_files' ;;
         completion) _arguments '1:shell:(bash zsh fish)' ;;
@@ -438,6 +438,7 @@ complete -c goca -n "__fish_seen_subcommand_from token" -l id -d "Token ID"
 # audit
 complete -c goca -n "__fish_seen_subcommand_from audit" -l limit -d "Max entries"
 complete -c goca -n "__fish_seen_subcommand_from audit" -l offset -d "Offset"
+complete -c goca -n "__fish_seen_subcommand_from audit" -a "verify head anchor anchor-verify"
 
 # ra
 complete -c goca -n "__fish_seen_subcommand_from ra" -l csr -r -d "CSR file"

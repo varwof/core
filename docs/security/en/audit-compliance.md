@@ -30,6 +30,9 @@ user/token/RBAC changes, OCSP queries, recovery operations, audit deletions.
 |-----|-------------|
 | CLI: `pki audit --limit 50 --offset 0` | Tabular output (ID, timestamp, user, method, path, detail) |
 | CLI: `pki audit verify` | Recompute + verify Merkle chain integrity (breaks flagged with entry ID) |
+| CLI: `pki audit head` | Print the current tail id, timestamp, hash, and entry count |
+| CLI: `pki audit anchor --out anchor.json [--cert signer.pem --key signer.key]` | Verify the full chain, then write a JSON anchor of the verified tail; optionally emit a detached CMS signature `anchor.json.p7s` |
+| CLI: `pki audit anchor-verify --file anchor.json [--cert signer.pem]` | Validate the anchor JSON, verify the detached CMS signature, and optionally pin the signer certificate |
 | REST: `GET /api/v1/audit?limit=&offset=` | Paginated JSON (superadmin / audit permission) |
 
 ## 3. Integrity (AUTH-016)
@@ -40,6 +43,11 @@ user/token/RBAC changes, OCSP queries, recovery operations, audit deletions.
   defaults to 24h; a break logs a warning with the first anomalous entry ID.
 - Out-of-band DB tampering: verify audit blocks in backup media separately;
   always run `pki audit verify` after a restore.
+- External anchoring: `pki audit anchor` streams and verifies the complete chain
+  before exporting the tail hash, and refuses to write an anchor if verification
+  fails. Keep anchors in WORM/object storage or an external log so rewriting the
+  whole database chain remains detectable; sign an anchor with a CA/admin key
+  when the export must be attributable outside the host.
 
 ## 4. Privacy masking (data minimization)
 

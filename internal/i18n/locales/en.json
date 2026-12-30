@@ -277,7 +277,16 @@
         "err_operator_cert_pem": "operator cert: no PEM block",
         "err_operator_cert_no_ou": "operator cert OU is empty (must be an m-* management certificate)",
         "operator_cert_bound": "operator cert bound",
-        "operator_cert_unbound": "operator cert unbound"
+        "operator_cert_unbound": "operator cert unbound",
+        "audit_anchor_written": "audit anchor: %s (%d entries, head id=%d hash=%s)",
+        "audit_anchor_signed": "anchor signature: %s",
+        "audit_anchor_verified": "audit anchor verified: %d entries, head id=%d hash=%s, signer=%s",
+        "audit_anchor_bad_schema": "unsupported audit anchor schema %q",
+        "audit_anchor_bad_time": "invalid audit anchor generated_at %q",
+        "audit_anchor_not_verified": "audit anchor does not record verified=true",
+        "audit_anchor_bad_entries": "invalid audit anchor entries count %d",
+        "audit_anchor_head_mismatch": "audit anchor head does not match entries count",
+        "flag_anchor_file": "anchor JSON file path"
     },
     "api": {
         "not_found": "Not found",

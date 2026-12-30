@@ -277,7 +277,16 @@
         "err_operator_cert_pem": "操作证书不是合法的 PEM 格式",
         "err_operator_cert_no_ou": "操作证书没有 OU（必须是 m-* 管理证书）",
         "operator_cert_bound": "已绑定操作证书",
-        "operator_cert_unbound": "已解绑操作证书"
+        "operator_cert_unbound": "已解绑操作证书",
+        "audit_anchor_written": "审计锚点：%s（%d 条记录，链头 id=%d hash=%s）",
+        "audit_anchor_signed": "锚点签名：%s",
+        "audit_anchor_verified": "审计锚点验证通过：%d 条记录，链头 id=%d hash=%s，签名者=%s",
+        "audit_anchor_bad_schema": "不支持的审计锚点 schema: %q",
+        "audit_anchor_bad_time": "无效的审计锚点 generated_at: %q",
+        "audit_anchor_not_verified": "审计锚点未记录 verified=true",
+        "audit_anchor_bad_entries": "无效的审计锚点条目数: %d",
+        "audit_anchor_head_mismatch": "审计锚点链头与条目数不匹配",
+        "flag_anchor_file": "锚点 JSON 文件路径"
     },
     "api": {
         "not_found": "未找到",
