@@ -48,6 +48,11 @@ user/token/RBAC changes, OCSP queries, recovery operations, audit deletions.
   fails. Keep anchors in WORM/object storage or an external log so rewriting the
   whole database chain remains detectable; sign an anchor with a CA/admin key
   when the export must be attributable outside the host.
+- Anchoring automation: `deploy/varwof-audit-anchor.sh` writes a timestamped
+  anchor bundle (`json`, `.p7s`, `.sha256`), re-verifies it, compares the anchor
+  tail with `pki audit head`, optionally copies the bundle to a WORM mount, and
+  prunes local copies by retention age. See `ha-operations.md` for the schedule,
+  environment variables, and rotation procedure.
 
 ## 4. Privacy masking (data minimization)
 

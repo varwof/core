@@ -49,6 +49,9 @@ Pair with [rbac-security-model.md](rbac-security-model.md) and
 
 - [ ] Hot-reload path tested (SIGHUP); `routes_file` unreadable → startup aborts (fail-closed)
 - [ ] Backup timer (`pki-backup.service`) installed; restore drill executed once per quarter
+- [ ] Audit-anchor timer configured with signed anchors and WORM export (`ha-operations.md`)
+- [ ] HA topology reviewed: single-active API/full, active-active TSA/OCSP/CRL, shared DB/output dirs (`ha-operations.md`)
 - [ ] CA key rotation procedure rehearsed (`/api/v1/ca/{name}/rotate`)
+- [ ] TLS/OCSP/TSA signer rotation procedure rehearsed (`ha-operations.md`)
 - [ ] Every recovered key open an audit record
 - [ ] Version/Patch cadence: `pki version` pinned per environment

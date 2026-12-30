@@ -48,6 +48,9 @@
 
 - [ ] 热重载路径已演练（SIGHUP）；`routes_file` 不可读 → 启动中止（fail-closed）
 - [ ] 备份定时器（`pki-backup.service`）已装；每季度恢复演练一次
+- [ ] 审计锚点定时器已配置签名锚点与 WORM 导出（`ha-operations.md`）
+- [ ] HA 拓扑已复核：API/完整服务单活，TSA/OCSP/CRL active-active，共享数据库/输出目录（`ha-operations.md`）
 - [ ] CA 密钥轮换流程已演练（`/api/v1/ca/{name}/rotate`）
+- [ ] TLS/OCSP/TSA signer 轮换流程已演练（`ha-operations.md`）
 - [ ] 每次密钥恢复都生成审计记录
 - [ ] 版本/补丁节奏：每环境固定 `pki version`

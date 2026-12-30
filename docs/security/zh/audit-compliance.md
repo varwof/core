@@ -40,6 +40,10 @@ LogAudit(username, remote_ip, method, path, detail)   // username = 认证主体
 - 外部锚定：`pki audit anchor` 会先流式校验整条链再导出链尾哈希，校验失败时拒绝写锚点。
   将锚点保存在 WORM/对象存储或外部日志中，使整库重写仍可被发现；需要域外可归属时，
   用 CA/管理员私钥对锚点签名。
+- 锚定自动化：`deploy/varwof-audit-anchor.sh` 生成带时间戳的锚点包
+  （`json`、`.p7s`、`.sha256`），重新验证签名，与 `pki audit head` 比较链尾，
+  可选复制到 WORM 挂载目录，并按保留天数清理本地副本。调度、环境变量和轮换流程见
+  `ha-operations.md`。
 
 ## 4. 隐私掩码（数据最小化）
 

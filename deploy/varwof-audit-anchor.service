@@ -1,0 +1,33 @@
+# varwof-audit-anchor — signed audit anchor export unit
+#
+# Prepare (do not enable until audit-anchor cert/key are provisioned):
+#   sudo install -m 0755 deploy/varwof-audit-anchor.sh /usr/local/bin/varwof-audit-anchor
+#   sudo install -m 0644 deploy/varwof-audit-anchor.service \
+#                    deploy/varwof-audit-anchor.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   # edit Environment= paths, then:
+#   sudo systemctl enable --now varwof-audit-anchor.timer
+#
+# Output: /var/lib/varwof/audit-anchors/audit-anchor-<UTC>.json (+ .p7s/.sha256)
+# Set VARWOF_AUDIT_ANCHOR_WORM_DIR to copy each bundle to a WORM/object mount.
+
+[Unit]
+Description=Varwof PKI Core signed audit anchor export
+Documentation=https://github.com/varwof/core
+
+[Service]
+Type=oneshot
+User=varwof
+Group=varwof
+WorkingDirectory=/etc/varwof/core
+Environment=VARWOF_CORE_CONFIG=/etc/varwof/core/core.json
+Environment=VARWOF_AUDIT_ANCHOR_DIR=/var/lib/varwof/audit-anchors
+Environment=VARWOF_AUDIT_ANCHOR_CERT=/etc/varwof/core/admins/audit-anchor.pem
+Environment=VARWOF_AUDIT_ANCHOR_KEY=/etc/varwof/core/admins/audit-anchor-key.pem
+# Environment=VARWOF_AUDIT_ANCHOR_WORM_DIR=/mnt/worm/varwof-audit
+ExecStart=/usr/local/bin/varwof-audit-anchor
+ReadWritePaths=/etc/varwof/core /var/lib/varwof
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true

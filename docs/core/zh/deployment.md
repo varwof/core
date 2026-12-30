@@ -116,7 +116,7 @@ GRANT ALL ON pkidb.* TO 'pki'@'localhost';
 | 部署 | 零配置 | 需要 PG 服务器 | 需要 MySQL 服务器 |
 | 并发写入 | 单写入者 | 多写入者 | 多写入者 |
 | 在线备份 | `varwof db backup` | pg_dump | mysqldump |
-| 分布式锁 | noop | 咨询锁 | GET_LOCK |
+| 分布式锁 | `flock`（同主机/文件系统） | 咨询锁 | GET_LOCK |
 | 推荐 | 单节点/开发 | 生产/多节点 | 生产/MySQL 生态系统 |
 | 驱动 | modernc.org/sqlite（纯 Go） | pgx/v5（纯 Go） | go-sql-driver/mysql（纯 Go） |
 

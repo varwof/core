@@ -1,0 +1,11 @@
+# varwof-audit-anchor timer template (not enabled by default; operator opt-in).
+[Unit]
+Description=Varwof PKI Core periodic audit anchor export
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=15m
+
+[Install]
+WantedBy=timers.target

@@ -116,7 +116,7 @@ GRANT ALL ON pkidb.* TO 'pki'@'localhost';
 | Deployment | Zero config | Requires PG server | Requires MySQL server |
 | Concurrent writes | Single writer | Multi-writer | Multi-writer |
 | Online backup | `varwof db backup` | pg_dump | mysqldump |
-| Distributed lock | noop | advisory lock | GET_LOCK |
+| Distributed lock | `flock` (same host/filesystem) | advisory lock | `GET_LOCK` |
 | Recommended | Single node/dev | Production/multi-node | Production/MySQL ecosystem |
 | Driver | modernc.org/sqlite (pure Go) | pgx/v5 (pure Go) | go-sql-driver/mysql (pure Go) |
 
