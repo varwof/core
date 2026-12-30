@@ -7,7 +7,8 @@
 #
 # Artifacts:
 #   pki-<stamp>.db          — SQLite database (or .dump/.sql.gz for PG/MySQL)
-#   keys-<stamp>.tar.gz     — every */private/*.key plus config/authz/policy files
+#   keys-<stamp>.tar.gz     — private keys, public certificates, capability data
+#                             and config/authz/routes/policy files
 #   *.sha256                — checksums for the above
 #
 # If VARWOF_BACKUP_PASSPHRASE_FILE points to a readable passphrase file, the DB
@@ -154,13 +155,15 @@ KEYS="$OUTDIR/keys-$STAMP.tar.gz"
 if find "$PKI_DIR" -path '*/private/*.key' -type f -print -quit | grep -q .; then
   (cd "$PKI_DIR" && {
       find . -path '*/private/*.key' -type f -print0
+      find . -name '*.pem' -type f -print0
+      [ -d ./capability_schemes ] && find ./capability_schemes -type f -print0
       for f in core.json authz.json routes.json policy.json; do
         [ -f "./$f" ] && printf './%s\0' "$f"
       done
     } | tar --null -T - -czf "$KEYS")
   chmod 600 "$KEYS"
   KEYS="$(encrypt_artifact "$KEYS")"
-  echo "private-key/config backup written to $KEYS"
+  echo "private-key/cert/config/capability backup written to $KEYS"
 else
   echo "WARNING: no private keys found under $PKI_DIR; key archive skipped" >&2
 fi
