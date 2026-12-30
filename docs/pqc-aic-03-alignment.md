@@ -55,7 +55,7 @@ publishing.
       key archive, pre-backup flush endpoint `POST /api/v1/admin/flush`,
       restore helper with checksum and decryption support.
 - [x] PQC CRL/OCSP/CMS coverage; Remote HSM raw-message/PSS protocol support.
-- [x] Release: tag `types` v0.10.1, `engine` v0.3.5, `core` v0.7.9; remove
+- [x] Release: tag `types` v0.10.1, `engine` v0.3.5, `core` v0.7.10; remove
       local `replace` directives (core uses published module versions).
 - [x] External audit anchoring: `audit anchor` verifies the full chain and
       exports the verified tail with optional detached CMS signature;
@@ -72,6 +72,10 @@ publishing.
       the configured delegate signer is used only for its issuing CA, other CAs
       sign with their own CA key; responses echo the request issuer hash and
       pass strict RFC 6960 verification (`openssl ocsp` without `-noverify`).
+- [x] Revocation authorization: batch and principal revocation require
+      `cert:revoke` (admin/superadmin roles); every batch entry, principal
+      certificate, and cascade target is checked against the caller's CA scope,
+      rejecting out-of-scope entries before any revocation occurs.
 
 ## Checklist
 
