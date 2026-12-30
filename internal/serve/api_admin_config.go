@@ -105,7 +105,10 @@ func (s *Server) apiAdminFlush(w http.ResponseWriter, r *http.Request) {
 		s.apiErr(w, r, http.StatusInternalServerError, "api.flush_failed", err.Error())
 		return
 	}
-	s.auditLog(r, "admin_flush", "flushed pending engine/record buffer")
+	if err := s.auditLog(r, "admin_flush", "flushed pending engine/record buffer"); err != nil {
+		s.apiErr(w, r, http.StatusServiceUnavailable, "api.audit_failed", err.Error())
+		return
+	}
 	apiOK(w, map[string]any{"status": "flushed"})
 }
 

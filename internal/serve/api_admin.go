@@ -468,8 +468,11 @@ func (s *Server) apiRecoverKey(w http.ResponseWriter, r *http.Request) {
 	}
 	// M12: exporting an escrowed key is a highly sensitive operation and must
 	// be audited.
-	s.auditLog(r, "key_recover",
-		fmt.Sprintf("ca=%s serial=%s", req.CA, req.Serial))
+	if err := s.auditLog(r, "key_recover",
+		fmt.Sprintf("ca=%s serial=%s", req.CA, req.Serial)); err != nil {
+		s.apiErr(w, r, http.StatusServiceUnavailable, "api.audit_failed", err.Error())
+		return
+	}
 	apiOK(w, map[string]interface{}{
 		"ca":     req.CA,
 		"serial": req.Serial,

@@ -326,7 +326,14 @@ SQLite 不对静态数据加密。敏感数据（私钥）使用 PBKDF2+AES-256-
     "audit_verify": {
       "enabled": true,
       "interval": "24h"
-    }
+    },
+    "audit_fail_closed": true
   }
 }
 ```
+
+### 备份环境变量
+
+- `VARWOF_BACKUP_PASSPHRASE_FILE`：使用 OpenSSL AES-256-CBC + PBKDF2 加密 DB/密钥/配置归档（产出 `.enc` 文件）。
+- `VARWOF_BACKUP_FLUSH_URL`：快照前调用 `POST /api/v1/admin/flush`，确保 engine/record-buffer 已刷盘；认证使用 `VARWOF_BACKUP_API_TOKEN` 或 `VARWOF_BACKUP_API_TOKEN_FILE`。
+- `VARWOF_DB_DSN`：覆盖从 `core.json` 读取的数据库 DSN。

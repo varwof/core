@@ -643,8 +643,11 @@ func (s *Server) apiImportCA(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// M12: importing a CA (with its private key) must be audited.
-	s.auditLog(r, "ca_import",
-		fmt.Sprintf("name=%s fingerprint=%s", record.Name, record.Fingerprint))
+	if err := s.auditLog(r, "ca_import",
+		fmt.Sprintf("name=%s fingerprint=%s", record.Name, record.Fingerprint)); err != nil {
+		s.apiErr(w, r, http.StatusServiceUnavailable, "api.audit_failed", err.Error())
+		return
+	}
 
 	apiOK(w, map[string]interface{}{
 		"success":     true,
@@ -1089,8 +1092,11 @@ func (s *Server) apiCrossCertIssue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// M12: cross-certificate issuance must be audited.
-	s.auditLog(r, "cross_cert_issue",
-		fmt.Sprintf("issuer=%s target=%s serial=%s", req.Issuer, req.Target, result.SerialHex))
+	if err := s.auditLog(r, "cross_cert_issue",
+		fmt.Sprintf("issuer=%s target=%s serial=%s", req.Issuer, req.Target, result.SerialHex)); err != nil {
+		s.apiErr(w, r, http.StatusServiceUnavailable, "api.audit_failed", err.Error())
+		return
+	}
 
 	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: result.CertDER})
 	apiOK(w, jsonCrossCert{
@@ -1134,8 +1140,11 @@ func (s *Server) apiCrossCertRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// M12: cross-certificate revocation must be audited.
-	s.auditLog(r, "cross_cert_revoke",
-		fmt.Sprintf("issuer=%s serial=%s reason=%d", req.Issuer, req.Serial, reason))
+	if err := s.auditLog(r, "cross_cert_revoke",
+		fmt.Sprintf("issuer=%s serial=%s reason=%d", req.Issuer, req.Serial, reason)); err != nil {
+		s.apiErr(w, r, http.StatusServiceUnavailable, "api.audit_failed", err.Error())
+		return
+	}
 	apiOK(w, map[string]string{"status": "ok"})
 }
 

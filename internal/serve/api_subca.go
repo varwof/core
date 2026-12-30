@@ -13,6 +13,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/varwof/core/internal"
 	"github.com/varwof/core/internal/ca"
 )
 
@@ -156,8 +157,11 @@ func (s *Server) apiCreateSubCA(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// M12: sub-CA creation must be audited.
-	s.auditLog(r, "subca_create",
-		fmt.Sprintf("name=%s parent=%s serial=%s", result.Name, req.ParentCA, result.SerialHex))
+	if err := s.auditLog(r, "subca_create",
+		fmt.Sprintf("name=%s parent=%s serial=%s", result.Name, req.ParentCA, result.SerialHex)); err != nil {
+		s.apiErr(w, r, http.StatusServiceUnavailable, "api.audit_failed", err.Error())
+		return
+	}
 
 	writeJSON(w, resp)
 }
@@ -390,10 +394,18 @@ func (s *Server) auditActor(r *http.Request) string {
 	return "unknown"
 }
 
-// auditLog records an audit entry (audit must not block the primary operation,
-// but failures are logged).
-func (s *Server) auditLog(r *http.Request, action, detail string) {
-	logAuditDB(s.getDB(), s.auditActor(r), r.RemoteAddr, r.Method, r.URL.Path, action, detail)
+// auditLog records an audit entry. Failures are logged; when
+// serve.audit_fail_closed is enabled the error is returned so the caller can
+// fail the operation.
+func (s *Server) auditLog(r *http.Request, action, detail string) error {
+	err := logAuditDB(s.getDB(), s.auditActor(r), r.RemoteAddr, r.Method, r.URL.Path, action, detail)
+	if err == nil {
+		return nil
+	}
+	if cfg := s.getConfig(); cfg != nil && internal.BoolOr(cfg.Serve.AuditFailClosed, false) {
+		return err
+	}
+	return nil
 }
 
 // getParentCAKey retrieves the private key for a parent CA.

@@ -326,7 +326,14 @@ Enable audit log integrity verification:
     "audit_verify": {
       "enabled": true,
       "interval": "24h"
-    }
+    },
+    "audit_fail_closed": true
   }
 }
 ```
+
+### Backup Environment Variables
+
+- `VARWOF_BACKUP_PASSPHRASE_FILE`: encrypt DB/keys/config artifacts with OpenSSL AES-256-CBC + PBKDF2 (`.enc` artifacts).
+- `VARWOF_BACKUP_FLUSH_URL`: call `POST /api/v1/admin/flush` before snapshotting so engine/record-buffer writes are persisted; authenticate with `VARWOF_BACKUP_API_TOKEN` or `VARWOF_BACKUP_API_TOKEN_FILE`.
+- `VARWOF_DB_DSN`: override the database DSN read from `core.json`.

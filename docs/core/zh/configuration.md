@@ -75,6 +75,9 @@ varwof init-config > core.json
 4. **系统层（不在本文件）**：CPU governor + turbo（+43%）、MariaDB
    `innodb_flush_log_at_trx_commit=2`（SD 卡 iowait −58%）— 见报告 §5§6。
 
+对文件型 SQLite 需要严格持久化时，可设置 `record_buffer.sync_on_ack: true`
+（每条确认记录都 fsync WAL；吞吐会下降）。
+
 **别动三项**（实测调大使吞吐下降）：`record_buffer.threshold`（500）、
 `engine.write_threshold`（100）、`engine.write_workers`（4）。profile 已编码这一结论；
 手动覆盖唯一合理的场景是进一步加深 `max_pending`。
@@ -119,6 +122,8 @@ varwof init-config > core.json
 | `da_max_timestamp_skew` | string | `30s` | DA 签名时间戳新鲜度窗口 |
 | `audit_salt` | object | 见下文 | 每日 HMAC 盐值掩码保护 PII |
 | `audit_verify` | object | 见下文 | 定期 Merkle 链完整性验证 |
+| `require_tls` | bool | false | 启用后未配置 `tls_cert`/`tls_key` 将拒绝启动；明文监听仅允许公开协议/健康检查路径 |
+| `audit_fail_closed` | bool | false | 关键 API 操作审计写入失败时返回错误（默认仅记录 warning） |
 
 ### `serve.audit_salt`
 

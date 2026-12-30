@@ -5,9 +5,12 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 
 	"github.com/varwof/core/internal"
 	"github.com/varwof/core/internal/ca"
@@ -217,22 +220,70 @@ func serveAPI(cfg *internal.Config, database *db.DB, _ []string) error {
 	if internal.BoolOr(cfg.Serve.MetricsEnabled, false) {
 		wrapFn = serve.WrapHandlerWithMetrics
 	}
-	if !isLoopbackAddr(addr) {
-		slog.Warn("serve: standalone API listener is HTTP-only on a non-loopback address; terminate TLS in front of it", "addr", addr)
+	tlsCfg, err := buildAPIServeTLSConfig(cfg, database)
+	if err != nil {
+		return err
+	}
+	if internal.BoolOr(cfg.Serve.RequireTLS, false) && tlsCfg == nil {
+		return fmt.Errorf("serve.require_tls is true but serve.tls_cert/tls_key are not configured")
 	}
 	srv := newHTTPServer(addr, wrapFn(mux))
-	go func() {
-		slog.Info("serve: api+web (standalone)", "addr", addr)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			slog.Error("serve: api error", "error", err)
+	srv.TLSConfig = tlsCfg
+	if tlsCfg != nil {
+		go func() {
+			slog.Info("serve: api+web (standalone HTTPS)", "addr", addr)
+			if err := srv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
+				slog.Error("serve: api error", "error", err)
+			}
+		}()
+	} else {
+		if !isLoopbackAddr(addr) {
+			slog.Warn("serve: standalone API listener is HTTP-only on a non-loopback address; terminate TLS in front of it", "addr", addr)
 		}
-	}()
+		go func() {
+			slog.Info("serve: api+web (standalone)", "addr", addr)
+			if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				slog.Error("serve: api error", "error", err)
+			}
+		}()
+	}
 
 	// Dedicated internal /metrics listener (serve.metrics_addr).
 	startMetricsListener(cfg, func() *engine.Engine { return mux.Engine() }, mux.Config, mux.Database)
 
 	localCfg = cfg
 	return serveWait(srv, nil)
+}
+
+// buildAPIServeTLSConfig builds a TLS config for standalone `serve api` from
+// serve.tls_cert/tls_key/tls_chain/tls_client_ca. Returns (nil,nil) when no
+// TLS files are configured.
+func buildAPIServeTLSConfig(cfg *internal.Config, database *db.DB) (*tls.Config, error) {
+	if cfg.Serve.TLSCert == "" && cfg.Serve.TLSKey == "" {
+		return nil, nil
+	}
+	if cfg.Serve.TLSCert == "" || cfg.Serve.TLSKey == "" {
+		return nil, fmt.Errorf("serve.tls_cert and serve.tls_key must both be set")
+	}
+	cert, err := loadServerCertificate(cfg.Serve.TLSCert, cfg.Serve.TLSChain, cfg.Serve.TLSKey)
+	if err != nil {
+		return nil, fmt.Errorf("load TLS cert: %w", err)
+	}
+	tlsCfg := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	if cfg.Serve.TLSClientCA != "" {
+		caData, err := os.ReadFile(cfg.Serve.TLSClientCA)
+		if err != nil {
+			return nil, fmt.Errorf("serve: read tls_client_ca: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(caData) {
+			return nil, fmt.Errorf("serve: failed to parse tls_client_ca PEM %q", cfg.Serve.TLSClientCA)
+		}
+		tlsCfg.ClientAuth = tls.RequireAndVerifyClientCert
+		tlsCfg.ClientCAs = pool
+		tlsCfg.VerifyPeerCertificate = verifyClientCertRevocation(database)
+	}
+	return tlsCfg, nil
 }
 
 // serveFull starts all services on one port (original all-in-one).

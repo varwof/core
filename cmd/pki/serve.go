@@ -1026,6 +1026,9 @@ func startServers(cfg *internal.Config, database *db.DB) error {
 		}
 	}
 
+	if internal.BoolOr(cfg.Serve.RequireTLS, false) && tlsCfg == nil {
+		return fmt.Errorf("serve.require_tls is true but TLS listener is not configured")
+	}
 	httpHandler := wrapFn(fullMux)
 	httpLabel := "TSA+OCSP+Web+API"
 	if tlsCfg != nil {

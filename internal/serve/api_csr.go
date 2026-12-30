@@ -204,7 +204,10 @@ func (s *Server) apiCSRSign(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.persistAICExtension(caName, result.SerialHex, result.Cert, csrPolicy)
-	s.auditLog(r, "csr_sign", csrDetail)
+	if err := s.auditLog(r, "csr_sign", csrDetail); err != nil {
+		s.apiErr(w, r, http.StatusServiceUnavailable, "api.audit_failed", err.Error())
+		return
+	}
 
 	certPEM := string(ca.CertToPEM(result.CertDER))
 

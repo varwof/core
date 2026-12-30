@@ -752,7 +752,10 @@ func (s *Server) apiIssueCert(w http.ResponseWriter, r *http.Request) {
 	if req.CapabilityClaimsDigest != "" {
 		detail += fmt.Sprintf(" claims=sha256:%s", req.CapabilityClaimsDigest)
 	}
-	s.auditLog(r, "cert_issue", detail)
+	if err := s.auditLog(r, "cert_issue", detail); err != nil {
+		s.apiErr(w, r, http.StatusServiceUnavailable, "api.audit_failed", err.Error())
+		return
+	}
 	var keyPEM []byte
 	if !csrMode {
 		// CSR mode holds no private key, so nothing to return.
@@ -807,8 +810,11 @@ func (s *Server) apiRevokeCert(w http.ResponseWriter, r *http.Request, caName, s
 	}
 	// best-effort disconnect on gateways (GAP-19)
 	go s.notifyGatewaysDisconnect("agent", caName, serial)
-	s.auditLog(r, "cert_revoke",
-		fmt.Sprintf("ca=%s serial=%s reason=%d cascade=%d", caName, serial, reason, cascaded))
+	if err := s.auditLog(r, "cert_revoke",
+		fmt.Sprintf("ca=%s serial=%s reason=%d cascade=%d", caName, serial, reason, cascaded)); err != nil {
+		s.apiErr(w, r, http.StatusServiceUnavailable, "api.audit_failed", err.Error())
+		return
+	}
 	resp := map[string]any{"status": "revoked", "ca": caName, "serial": serial}
 	if cascaded > 0 {
 		resp["cascade_count"] = cascaded

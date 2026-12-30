@@ -7,6 +7,7 @@ import (
 	"encoding/asn1"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -112,6 +113,7 @@ type EngineConfig struct {
 // setting disable to true completely turns off RecordBuffer (issuance writes directly to DB synchronously, no WAL).
 type RecordBufferConfig struct {
 	Disable    bool   `json:"disable,omitempty"`     // Completely disable RecordBuffer (synchronous persistence)
+	SyncOnAck  *bool  `json:"sync_on_ack,omitempty"` // fsync WAL on every Add before returning (file-backed SQLite durability)
 	Threshold  int    `json:"threshold,omitempty"`   // Batch threshold (default 500)
 	MaxPending *int   `json:"max_pending,omitempty"` // Pending upper bound pointer; nil=default 20000, 0=disable backpressure (unlimited)
 	MaxLatency string `json:"max_latency,omitempty"` // Maximum batch delay (default "500ms", Go duration format)
@@ -251,6 +253,12 @@ type ServeConfig struct {
 	// realm:identifier, only for identifiers present in the directory.
 	// Requires identity.source_url to be configured. Default false (opt-in).
 	RequireDelegationIdentity bool `json:"require_delegation_identity,omitempty"`
+	// RequireTLS fails startup unless TLS is configured and the plaintext
+	// listener is restricted to public protocol/health paths.
+	RequireTLS *bool `json:"require_tls,omitempty"`
+	// AuditFailClosed makes critical API operations fail when the audit entry
+	// cannot be persisted instead of only logging the failure.
+	AuditFailClosed *bool `json:"audit_fail_closed,omitempty"`
 }
 
 // AuditSaltConfig configures per-day salt masking of personally identifiable
@@ -501,6 +509,11 @@ func Validate(cfg *Config) error {
 	}
 	if _, err := ca.ParseMigrationDeadline(cfg.PQCMigrationDeadline); err != nil {
 		return fmt.Errorf("config: invalid pqc_migration_deadline: %w", err)
+	}
+	if BoolOr(cfg.Serve.RequireTLS, false) {
+		if cfg.Serve.TLSCert == "" || cfg.Serve.TLSKey == "" {
+			return fmt.Errorf("config: serve.require_tls=true requires serve.tls_cert and serve.tls_key")
+		}
 	}
 	switch cfg.DeviceProfile {
 	case DeviceProfileDefault, DeviceProfileLowMem, DeviceProfileHighThroughput:
@@ -987,6 +1000,9 @@ func LoadConfig(path string) (*Config, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
+	if fi, statErr := os.Stat(path); statErr == nil && fi.Mode().Perm()&0o077 != 0 {
+		slog.Warn("config: file permissions are broader than 0600/0640; config may contain secrets", "path", path, "mode", fi.Mode().Perm().String())
+	}
 	cfg.normalizeDefaults()
 	if err := Validate(&cfg); err != nil {
 		return nil, fmt.Errorf("validate config: %w", err)
@@ -1345,6 +1361,12 @@ func MergeConfig(base, override *Config) *Config {
 	if override.Serve.AuditVerify.Interval != "" {
 		c.Serve.AuditVerify.Interval = override.Serve.AuditVerify.Interval
 	}
+	if override.Serve.RequireTLS != nil {
+		c.Serve.RequireTLS = override.Serve.RequireTLS
+	}
+	if override.Serve.AuditFailClosed != nil {
+		c.Serve.AuditFailClosed = override.Serve.AuditFailClosed
+	}
 	if override.CRL.Addr != "" {
 		c.CRL.Addr = override.CRL.Addr
 	}
@@ -1685,6 +1707,9 @@ func MergeConfig(base, override *Config) *Config {
 	}
 	if override.RecordBuffer.Disable {
 		c.RecordBuffer.Disable = override.RecordBuffer.Disable
+	}
+	if override.RecordBuffer.SyncOnAck != nil {
+		c.RecordBuffer.SyncOnAck = override.RecordBuffer.SyncOnAck
 	}
 	if override.RecordBuffer.Threshold != 0 {
 		c.RecordBuffer.Threshold = override.RecordBuffer.Threshold

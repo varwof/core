@@ -79,6 +79,9 @@ value, the critical knobs are:
 4. **OS / DB layer (not in this file):** CPU governor + turbo (+43%) and
    MariaDB `innodb_flush_log_at_trx_commit=2` (SD-card iowait −58%) — see report §5§6.
 
+For strict durability on file-backed SQLite, set `record_buffer.sync_on_ack: true`
+(fsync WAL before each acknowledged record; reduces throughput).
+
 **Do NOT touch** (measurably slower when raised): `record_buffer.threshold` (500),
 `engine.write_threshold` (100), `engine.write_workers` (4). The profiles already encode this;
 manual overrides only make sense to push `max_pending` deeper.
@@ -123,6 +126,8 @@ manual overrides only make sense to push `max_pending` deeper.
 | `da_max_timestamp_skew` | string | `30s` | DA signature timestamp freshness window |
 | `audit_salt` | object | see below | Per-day HMAC salt masking of PII |
 | `audit_verify` | object | see below | Periodic Merkle chain integrity verification |
+| `require_tls` | bool | false | Fail startup unless `tls_cert`/`tls_key` are configured; the plaintext listener is restricted to public protocol/health paths |
+| `audit_fail_closed` | bool | false | Critical API operations fail when the audit entry cannot be persisted (default logs a warning only) |
 
 ### `serve.audit_salt`
 

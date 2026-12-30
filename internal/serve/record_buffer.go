@@ -49,6 +49,7 @@ type RecordBuffer struct {
 	walBuf    *bufio.Writer
 	fsyncCnt  int
 	lastFsync time.Time
+	syncOnAck bool
 
 	cancel context.CancelFunc
 	db     func() *db.DB
@@ -150,6 +151,17 @@ func openWAL(walPath string) (*os.File, error) {
 	return f, nil
 }
 
+// SetSyncOnAck makes Add fsync the WAL before returning, so an acknowledged
+// record survives power loss (file-backed SQLite only).
+func (rb *RecordBuffer) SetSyncOnAck(enabled bool) {
+	if rb == nil {
+		return
+	}
+	rb.mu.Lock()
+	rb.syncOnAck = enabled
+	rb.mu.Unlock()
+}
+
 // IsFull returns whether the buffer is full (for pre-check backpressure).
 // maxPending<=0 means backpressure is disabled (never returns true).
 func (rb *RecordBuffer) IsFull() bool {
@@ -188,7 +200,7 @@ func (rb *RecordBuffer) Add(rec *db.CertRecord) bool {
 	// truncate path which shares the same buffer/file).
 	if rb.walBuf != nil {
 		rb.fsyncCnt++
-		if rb.fsyncCnt%fsyncEveryNRecords == 0 || time.Since(rb.lastFsync) > fsyncMaxInterval {
+		if rb.syncOnAck || rb.fsyncCnt%fsyncEveryNRecords == 0 || time.Since(rb.lastFsync) > fsyncMaxInterval {
 			rb.walBuf.Flush()
 			rb.walFile.Sync()
 			rb.lastFsync = time.Now()

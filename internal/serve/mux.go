@@ -415,6 +415,13 @@ func (s *Server) EnableRecordBuffer(cfg *internal.Config) error {
 	if err != nil {
 		return err
 	}
+	if internal.BoolOr(cfg.RecordBuffer.SyncOnAck, false) {
+		if recordWALPath(cfg.DB) == "" {
+			slog.Warn("record_buffer: sync_on_ack has no WAL on this DB backend; use synchronous writes/engine WAL for durability")
+		} else {
+			rb.SetSyncOnAck(true)
+		}
+	}
 	s.recordBuffer = rb
 	slog.Info("record_buffer: enabled", "wal", recordWALPath(cfg.DB), "threshold", threshold, "max_pending", maxPending)
 	return nil
