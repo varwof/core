@@ -92,10 +92,17 @@ func TestHandlerPersistedCache(t *testing.T) {
 	if w1.Code != http.StatusOK {
 		t.Fatalf("first request: code=%d", w1.Code)
 	}
-	// Give the async save a moment to write.
-	time.Sleep(50 * time.Millisecond)
-	if _, err := os.Stat(cacheFile); err != nil {
-		t.Fatalf("cache file not persisted: %v", err)
+	// Cache persistence is asynchronous (best-effort goroutine); poll instead
+	// of a fixed sleep so slow CI runners (notably Windows) do not race it.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, err := os.Stat(cacheFile); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("cache file not persisted: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 
 	w2 := serve()
