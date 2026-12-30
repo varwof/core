@@ -724,7 +724,7 @@ func signTestJWTWithKid(key *ecdsa.PrivateKey, kid string, claims map[string]int
 	signingInput := hEnc + "." + pEnc
 	hash := sha256.Sum256([]byte(signingInput))
 	r, s, _ := ecdsa.Sign(rand.Reader, key, hash[:])
-	sigBytes := append(r.Bytes(), s.Bytes()...)
+	sigBytes := append(padBytes(r.Bytes(), 32), padBytes(s.Bytes(), 32)...)
 	sigEnc := base64.RawURLEncoding.EncodeToString(sigBytes)
 	return hEnc + "." + pEnc + "." + sigEnc
 }

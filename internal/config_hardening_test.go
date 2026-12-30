@@ -6,6 +6,7 @@ package internal
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -24,6 +25,9 @@ func TestValidateOCSPAuditSampleRate(t *testing.T) {
 }
 
 func TestLoadConfigStrictPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not enforce Unix permission bits")
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "core.json")
 	if err := os.WriteFile(path, []byte(`{"config_strict_permissions":true}`), 0644); err != nil {
