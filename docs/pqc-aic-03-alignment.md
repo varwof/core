@@ -55,7 +55,7 @@ publishing.
       key archive, pre-backup flush endpoint `POST /api/v1/admin/flush`,
       restore helper with checksum and decryption support.
 - [x] PQC CRL/OCSP/CMS coverage; Remote HSM raw-message/PSS protocol support.
-- [x] Release: tag `types` v0.10.1, `engine` v0.3.5, `core` v0.7.7; remove
+- [x] Release: tag `types` v0.10.1, `engine` v0.3.5, `core` v0.7.8; remove
       local `replace` directives (core uses published module versions).
 - [x] External audit anchoring: `audit anchor` verifies the full chain and
       exports the verified tail with optional detached CMS signature;
@@ -65,6 +65,9 @@ publishing.
 - [x] Backup/restore: configured CRL files are archived with keys/certs; restore
       smoke test restores into an empty tree, starts the service, and requires
       `/healthz` status and `crl_status` both `ok` immediately.
+- [x] Batch issuance CA-scope check uses the parsed batch CA rather than trying
+      to re-read the consumed request body, so scoped admins can use
+      `POST /api/v1/certs/batch` for their authorized CA.
 
 ## Checklist
 

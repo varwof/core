@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const defaultVersion = "0.7.7"
+const defaultVersion = "0.7.8"
 
 // version is the release version.
 //
