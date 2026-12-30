@@ -55,7 +55,7 @@ publishing.
       key archive, pre-backup flush endpoint `POST /api/v1/admin/flush`,
       restore helper with checksum and decryption support.
 - [x] PQC CRL/OCSP/CMS coverage; Remote HSM raw-message/PSS protocol support.
-- [x] Release: tag `types` v0.10.1, `engine` v0.3.5, `core` v0.7.8; remove
+- [x] Release: tag `types` v0.10.1, `engine` v0.3.5, `core` v0.7.9; remove
       local `replace` directives (core uses published module versions).
 - [x] External audit anchoring: `audit anchor` verifies the full chain and
       exports the verified tail with optional detached CMS signature;
@@ -68,6 +68,10 @@ publishing.
 - [x] Batch issuance CA-scope check uses the parsed batch CA rather than trying
       to re-read the consumed request body, so scoped admins can use
       `POST /api/v1/certs/batch` for their authorized CA.
+- [x] Multi-CA OCSP: requests resolve the issuing CA by issuer name/key hash;
+      the configured delegate signer is used only for its issuing CA, other CAs
+      sign with their own CA key; responses echo the request issuer hash and
+      pass strict RFC 6960 verification (`openssl ocsp` without `-noverify`).
 
 ## Checklist
 
