@@ -10,13 +10,15 @@ import (
 	"strings"
 )
 
+const defaultVersion = "0.6.0"
+
 // version is the release version.
 //
 // When built from a tagged git checkout it resolves automatically from module
-// build info (e.g. v0.2.0); otherwise it falls back to the compile-time default
+// build info (e.g. v0.6.0); otherwise it falls back to the compile-time default
 // below. It can be overridden via -ldflags -X main.version=x.y.z (CI/CD), which
 // takes precedence over the build-info resolution.
-var version = "0.2.0"
+var version = defaultVersion
 
 // commit and buildTime are populated automatically from module build info
 // (vcs.revision / vcs.time), or overridden via
@@ -29,7 +31,7 @@ func init() {
 	if !ok {
 		return
 	}
-	if bi.Main.Version != "" && bi.Main.Version != "(devel)" && version == "0.2.0" {
+	if bi.Main.Version != "" && bi.Main.Version != "(devel)" && version == defaultVersion {
 		version = strings.TrimPrefix(bi.Main.Version, "v")
 	}
 	for _, s := range bi.Settings {
