@@ -9,7 +9,7 @@ require (
 	github.com/prometheus/client_golang v1.20.5
 	github.com/spiffe/go-spiffe/v2 v2.8.1
 	github.com/tjfoc/gmsm v1.4.1
-	github.com/varwof/engine v0.2.0
+	github.com/varwof/engine v0.3.0
 	github.com/varwof/pkcs7 v0.1.1
 	github.com/varwof/register v0.1.0
 	golang.org/x/crypto v0.54.0
@@ -20,6 +20,7 @@ require (
 )
 
 require (
+	github.com/cloudflare/circl v1.6.4 // indirect
 	github.com/go-sql-driver/mysql v1.10.0 // indirect
 	github.com/jackc/pgx/v5 v5.10.0 // indirect
 	modernc.org/sqlite v1.54.0 // indirect
@@ -45,7 +46,7 @@ require (
 	github.com/prometheus/common v0.55.0 // indirect
 	github.com/prometheus/procfs v0.15.1 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
-	github.com/varwof/types v0.6.0
+	github.com/varwof/types v0.9.0
 	golang.org/x/mod v0.37.0 // indirect
 	golang.org/x/net v0.56.0 // indirect
 	golang.org/x/sync v0.22.0 // indirect

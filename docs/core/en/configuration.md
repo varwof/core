@@ -56,6 +56,8 @@ varwof init-config > core.json
 | `k8s_enabled` | bool | false | Enable `/api/v1/k8s/sign` endpoint |
 | `policy` | string | `""` | CN/SAN allow/deny policy JSON path |
 | `enforce_policy` | bool | false | Make missing policy a hard error |
+| `pqc_policy` | string | `""` | AIC-03 deployment policy: `pqc-required` / `hybrid-preferred` / `legacy-classical` |
+| `pqc_migration_deadline` | string | `""` | Optional migration deadline (RFC3339 or `YYYY-MM-DD`); after it, `hybrid-preferred`/`legacy-classical` behave as `pqc-required` |
 
 ---
 
@@ -164,7 +166,11 @@ manual overrides only make sense to push `max_pending` deeper.
 
 ### Supported Key Types
 
-`ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519`, `rsa-2048`, `rsa-4096`, `rsa-8192`, `sm2` (requires `-tags gmsm`)
+`ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519`, `rsa-2048`, `rsa-4096`, `rsa-8192`, `sm2` (requires `-tags gmsm`), `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, and RFC 10073 Composite ML-DSA names (e.g. `id-MLDSA65-ECDSA-P256-SHA512`)
+
+### PQC Deployment Policy
+
+`pqc_policy` controls AIC/certificate issuance and validation algorithm policy: `pqc-required` rejects any classical-only authorization path (DA signature, certificate signature/public key, trust-anchor public key); `hybrid-preferred` allows mixed classical/PQC, records the algorithm, and prefers ML-DSA-65 when the caller omits `key_type`; `legacy-classical` explicitly rejects PQC. When `pqc_migration_deadline` is set, `hybrid-preferred`/`legacy-classical` behave as `pqc-required` from that instant onward, and omitted `key_type` also defaults to ML-DSA-65. An empty string keeps legacy behavior. PQC certificates are accepted up to 32 KB (classical limit 16 KB).
 
 ### Supported Hash Algorithms
 

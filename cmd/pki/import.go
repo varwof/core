@@ -23,6 +23,8 @@ import (
 	"github.com/varwof/core/internal/ca"
 	"github.com/varwof/engine/db"
 	p12 "software.sslmate.com/src/go-pkcs12"
+
+	pki "github.com/varwof/types"
 )
 
 func cmdImport(cfg *internal.Config, args []string) error {
@@ -371,7 +373,7 @@ func extractP12(pfxData []byte, password string) (certPEM, keyPEM []byte, err er
 		return nil, nil, fmt.Errorf("decode p12: %w", err)
 	}
 	certPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
-	keyDER, err := x509.MarshalPKCS8PrivateKey(priv)
+	keyDER, err := pki.MarshalPrivateKeyPKCS8(priv)
 	if err != nil {
 		return nil, nil, fmt.Errorf("marshal key: %w", err)
 	}

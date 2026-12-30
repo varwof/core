@@ -10,6 +10,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/x509"
 	"encoding/asn1"
 	"encoding/hex"
@@ -123,6 +124,126 @@ func VerifyDelegationAuthorization(userCert *x509.Certificate, aic *AICConfig, a
 	}
 }
 
+// VerifyDelegationAuthorizationWithPolicy verifies the DA signature and then
+// enforces the deployment PQC policy on the DA algorithm and principal
+// certificate. Callers that validate an agent certificate chain should also
+// apply the policy through VerifyPath.
+func VerifyDelegationAuthorizationWithPolicy(userCert *x509.Certificate, aic *AICConfig, agentSPKI []byte, policy string) error {
+	if err := VerifyDelegationAuthorization(userCert, aic, agentSPKI); err != nil {
+		return err
+	}
+	p, err := ParsePQCPolicy(policy)
+	if err != nil {
+		return err
+	}
+	if p == PQCPolicyLegacyClassical {
+		if aic != nil && aic.DelegationAuthorization != nil &&
+			pki.IsPQCSignatureOID(aic.DelegationAuthorization.SignatureAlgorithm.Algorithm) {
+			return fmt.Errorf("legacy-classical: delegationAuthorization signature algorithm is PQC")
+		}
+		if userCert != nil {
+			if alg, err := pki.CertificateSignatureAlgorithm(userCert); err == nil && pki.IsPQCSignatureOID(alg.Algorithm) {
+				return fmt.Errorf("legacy-classical: principal certificate signature is PQC")
+			}
+			if pub, err := pki.CertificatePublicKey(userCert); err == nil && pki.IsPQCPublicKey(pub) {
+				return fmt.Errorf("legacy-classical: principal certificate public key is PQC")
+			}
+		}
+		return nil
+	}
+	if p != PQCPolicyPQCRequired {
+		return nil
+	}
+	ap := AlgorithmPolicyFor(p)
+	if aic == nil || aic.DelegationAuthorization == nil {
+		return fmt.Errorf("pqc-required: missing delegation authorization")
+	}
+	if !pki.IsPQCSignatureOID(aic.DelegationAuthorization.SignatureAlgorithm.Algorithm) {
+		return fmt.Errorf("pqc-required: delegationAuthorization signature algorithm %s is not ML-DSA or Composite ML-DSA",
+			aic.DelegationAuthorization.SignatureAlgorithm.Algorithm)
+	}
+	if userCert == nil {
+		return fmt.Errorf("pqc-required: principal certificate is required to validate the authorization path")
+	}
+	if err := pki.ValidateCertificatePolicy(userCert, ap); err != nil {
+		return fmt.Errorf("pqc-required: principal certificate: %w", err)
+	}
+	return nil
+}
+
+// daDigest computes the digest for classical ECDSA/RSA DA signature OIDs.
+// Ed25519 and PQC algorithms sign the raw TBS and do not use this helper.
+// For RSA-PSS, the hash algorithm comes from the AlgorithmIdentifier
+// parameters when present (absent defaults to SHA-256 for compatibility).
+func daDigest(oid asn1.ObjectIdentifier, params asn1.RawValue, tbs []byte) (crypto.Hash, []byte, error) {
+	var h crypto.Hash
+	switch {
+	case oid.Equal(pki.OIDSigECDSAWithSHA256), oid.Equal(pki.OIDSigRSAWithSHA256):
+		h = crypto.SHA256
+	case oid.Equal(pki.OIDSigECDSAWithSHA384), oid.Equal(pki.OIDSigRSAWithSHA384):
+		h = crypto.SHA384
+	case oid.Equal(pki.OIDSigECDSAWithSHA512), oid.Equal(pki.OIDSigRSAWithSHA512):
+		h = crypto.SHA512
+	case oid.Equal(pki.OIDSigRSAPSSWithSHA256):
+		var err error
+		h, err = pssHashAlgorithm(params)
+		if err != nil {
+			return 0, nil, err
+		}
+	case oid.Equal(pki.OIDSigEd25519):
+		return 0, nil, fmt.Errorf("Ed25519 does not use a pre-hash")
+	default:
+		return 0, nil, fmt.Errorf("unsupported signature algorithm OID %s", oid)
+	}
+	switch h {
+	case crypto.SHA256:
+		sum := sha256.Sum256(tbs)
+		return h, sum[:], nil
+	case crypto.SHA384:
+		sum := sha512.Sum384(tbs)
+		return h, sum[:], nil
+	case crypto.SHA512:
+		sum := sha512.Sum512(tbs)
+		return h, sum[:], nil
+	default:
+		return 0, nil, fmt.Errorf("unsupported hash algorithm %v", h)
+	}
+}
+
+// pssHashAlgorithm extracts the hash OID from RSASSA-PSS-params. Absent
+// parameters default to SHA-256 for compatibility with existing AIC v1/v2
+// tokens; unknown/unsupported hash OIDs fail closed.
+func pssHashAlgorithm(params asn1.RawValue) (crypto.Hash, error) {
+	if len(params.FullBytes) == 0 {
+		return crypto.SHA256, nil
+	}
+	var p struct {
+		HashAlgorithm struct {
+			Algorithm  asn1.ObjectIdentifier
+			Parameters asn1.RawValue `asn1:"optional"`
+		} `asn1:"optional,explicit,tag:0"`
+		MaskGenAlgorithm asn1.RawValue `asn1:"optional,explicit,tag:1"`
+		SaltLength       int           `asn1:"optional,explicit,tag:2"`
+		TrailerField     int           `asn1:"optional,explicit,tag:3"`
+	}
+	rest, err := asn1.Unmarshal(params.FullBytes, &p)
+	if err != nil || len(rest) != 0 {
+		return 0, fmt.Errorf("invalid RSASSA-PSS parameters")
+	}
+	switch {
+	case p.HashAlgorithm.Algorithm.Equal(pki.OIDSHA256):
+		return crypto.SHA256, nil
+	case p.HashAlgorithm.Algorithm.Equal(pki.OIDSHA384):
+		return crypto.SHA384, nil
+	case p.HashAlgorithm.Algorithm.Equal(pki.OIDSHA512):
+		return crypto.SHA512, nil
+	case len(p.HashAlgorithm.Algorithm) == 0:
+		return crypto.SHA256, nil
+	default:
+		return 0, fmt.Errorf("unsupported RSASSA-PSS hash algorithm %s", p.HashAlgorithm.Algorithm)
+	}
+}
+
 // makeDAV1TBS builds the legacy DelegationAuthTBS (no AgentKeyBinding).
 func makeDAV1TBS(aic *AICConfig) pki.DelegationAuthTBS {
 	da := aic.DelegationAuthorization
@@ -165,7 +286,6 @@ func verifyDASignature(userCert *x509.Certificate, tbs pki.DelegationAuthTBS, da
 		return fmt.Errorf("verify_delegation_auth: marshal tbs: %w", err)
 	}
 	slog.Debug("DA-TBS-HEX(core)", "hex", hex.EncodeToString(tbsDER), "version", tbs.Version)
-	digest := sha256.Sum256(tbsDER)
 
 	// Cross-validation: the provided user certificate SPKI hash must match
 	// PrincipalUid.keyHash (prevents forged user certificates — consistent with
@@ -189,36 +309,55 @@ func verifyDASignature(userCert *x509.Certificate, tbs pki.DelegationAuthTBS, da
 	}
 
 	algoOID := da.SignatureAlgorithm.Algorithm
-	switch pub := userCert.PublicKey.(type) {
-	case *ecdsa.PublicKey:
-		if !algoOID.Equal(pki.OIDSigECDSAWithSHA256) {
-			return fmt.Errorf("verify_delegation_auth: unsupported ECDSA algorithm OID %s", algoOID)
+	pub, err := pki.CertificatePublicKey(userCert)
+	if err != nil {
+		return fmt.Errorf("verify_delegation_auth: %w", err)
+	}
+	if handled, err := pki.VerifyPQCSignature(
+		pki.AlgorithmIdentifier{Algorithm: algoOID, Parameters: da.SignatureAlgorithm.Parameters},
+		tbsDER, da.SignatureValue, pub,
+	); handled {
+		if err != nil {
+			return fmt.Errorf("verify_delegation_auth: %w", err)
 		}
-		if !ecdsa.VerifyASN1(pub, digest[:], da.SignatureValue) {
+		return nil
+	}
+	switch pub := pub.(type) {
+	case *ecdsa.PublicKey:
+		hash, digest, err := daDigest(algoOID, da.SignatureAlgorithm.Parameters, tbsDER)
+		if err != nil {
+			return fmt.Errorf("verify_delegation_auth: %w", err)
+		}
+		if hash == 0 || !ecdsa.VerifyASN1(pub, digest, da.SignatureValue) {
 			return fmt.Errorf("verify_delegation_auth: ecdsa signature verification failed")
 		}
 	case *rsa.PublicKey:
-		switch {
-		case algoOID.Equal(pki.OIDSigRSAWithSHA256):
-			if err := rsa.VerifyPKCS1v15(pub, crypto.SHA256, digest[:], da.SignatureValue); err != nil {
-				return fmt.Errorf("verify_delegation_auth: rsa-sha256 verification: %w", err)
-			}
-		case algoOID.Equal(pki.OIDSigRSAPSSWithSHA256):
-			if err := rsa.VerifyPSS(pub, crypto.SHA256, digest[:], da.SignatureValue, nil); err != nil {
-				return fmt.Errorf("verify_delegation_auth: rsa-pss-sha256 verification: %w", err)
-			}
-		default:
+		hash, digest, err := daDigest(algoOID, da.SignatureAlgorithm.Parameters, tbsDER)
+		if err != nil {
+			return fmt.Errorf("verify_delegation_auth: %w", err)
+		}
+		if hash == 0 {
 			return fmt.Errorf("verify_delegation_auth: unsupported RSA algorithm OID %s", algoOID)
+		}
+		var verr error
+		if algoOID.Equal(pki.OIDSigRSAPSSWithSHA256) {
+			verr = rsa.VerifyPSS(pub, hash, digest, da.SignatureValue, nil)
+		} else {
+			verr = rsa.VerifyPKCS1v15(pub, hash, digest, da.SignatureValue)
+		}
+		if verr != nil {
+			return fmt.Errorf("verify_delegation_auth: rsa verification: %w", verr)
 		}
 	case ed25519.PublicKey:
 		if !algoOID.Equal(pki.OIDSigEd25519) {
 			return fmt.Errorf("verify_delegation_auth: unsupported Ed25519 algorithm OID %s", algoOID)
 		}
-		if !ed25519.Verify(pub, digest[:], da.SignatureValue) {
+		// AIC-03: Ed25519 signs the raw DER TBS, not a pre-hash.
+		if !ed25519.Verify(pub, tbsDER, da.SignatureValue) {
 			return fmt.Errorf("verify_delegation_auth: ed25519 signature verification failed")
 		}
 	default:
-		return fmt.Errorf("verify_delegation_auth: unsupported key type %T", userCert.PublicKey)
+		return fmt.Errorf("verify_delegation_auth: unsupported key type %T", pub)
 	}
 	return nil
 }

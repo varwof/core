@@ -15,6 +15,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+
+	pki "github.com/varwof/types"
 	"os"
 	"time"
 )
@@ -89,7 +91,7 @@ func ColdBackupCA(caName, certPath, keyPath, password, keyPassword, outPath stri
 		}
 	}
 
-	keyDER, err := x509.MarshalPKCS8PrivateKey(signer)
+	keyDER, err := pki.MarshalPrivateKeyPKCS8(signer)
 	if err != nil {
 		return fmt.Errorf("marshal key: %w", err)
 	}
@@ -98,7 +100,7 @@ func ColdBackupCA(caName, certPath, keyPath, password, keyPassword, outPath stri
 		return fmt.Errorf("encrypt key: %w", err)
 	}
 
-	pubDER, err := x509.MarshalPKIXPublicKey(signer.Public())
+	pubDER, err := pki.MarshalPublicKeySPKI(signer.Public())
 	if err != nil {
 		return fmt.Errorf("marshal public key: %w", err)
 	}
@@ -232,8 +234,8 @@ func coldBackupMACKey(env *ColdBackupEnvelope, password string) ([]byte, error) 
 }
 
 func publicKeysEqual(a, b crypto.PublicKey) bool {
-	da, err1 := x509.MarshalPKIXPublicKey(a)
-	db, err2 := x509.MarshalPKIXPublicKey(b)
+	da, err1 := pki.MarshalPublicKeySPKI(a)
+	db, err2 := pki.MarshalPublicKeySPKI(b)
 	if err1 != nil || err2 != nil {
 		return false
 	}

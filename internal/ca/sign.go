@@ -146,7 +146,11 @@ type SignConfig struct {
 	// instead of warn-and-continue. Mirrors RequirePolicy so strict deployments
 	// can opt in without breaking existing CN-only issuance.
 	RequireTLSServerSAN bool
-	AIC                 *AICConfig // Agent Identity Certificate configuration
+	// PQCPolicy selects the AIC-03 deployment profile ("pqc-required",
+	// "hybrid-preferred", "legacy-classical", or empty for unspecified).
+	PQCPolicy            string
+	PQCMigrationDeadline string
+	AIC                  *AICConfig // Agent Identity Certificate configuration
 	// SPIFFEID, when set, is placed in the certificate SAN URIs (RFC 7555
 	// spiffe:// URI) as the workload's SPIFFE identity. It is kept distinct from
 	// AIC.AgentId so the AIC extension can carry the plain agent name (matching
@@ -190,6 +194,13 @@ type SignConfig struct {
 	// DB store); library consumers that need replay protection may supply their own.
 	// nil skips nonce consumption (no persistence → replayable).
 	ConsumeDANonce func(nonce []byte) error
+
+	// RenewalToken, when non-nil, is validated (structural constraints) and
+	// embedded as a non-critical extension of OIDRenewalToken in the issued
+	// certificate. The caller is responsible for having built it with
+	// BuildRenewalToken and consumed its nonce via ValidateAndConsumeNonce
+	// before signing; Sign() only checks the token's own constraints.
+	RenewalToken *RenewalTokenExt
 }
 
 // DefaultAgentProxyMaxValidity is the default hard upper bound for agent-proxy certificate validity (1 hour).
@@ -243,7 +254,16 @@ func GenerateKey(keyType string) (crypto.Signer, error) {
 			return generateSM2Key()
 		}
 		return nil, fmt.Errorf("SM2 not supported: build with -tags gmsm")
+	case "ml-dsa-44", "mldsa-44":
+		return pki.MLDSAGenerateKey("ML-DSA-44")
+	case "ml-dsa-65", "mldsa-65":
+		return pki.MLDSAGenerateKey("ML-DSA-65")
+	case "ml-dsa-87", "mldsa-87":
+		return pki.MLDSAGenerateKey("ML-DSA-87")
 	default:
+		if _, ok := pki.CompositeMLDSAOIDFromName(keyType); ok {
+			return pki.GenerateCompositeMLDSAKey(keyType)
+		}
 		return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	}
 }
@@ -253,14 +273,14 @@ func ParseCSR(pemBytes []byte) (*x509.CertificateRequest, error) {
 	if block == nil || block.Type != "CERTIFICATE REQUEST" {
 		return nil, fmt.Errorf("invalid CSR PEM")
 	}
-	csr, err := x509.ParseCertificateRequest(block.Bytes)
+	csr, err := pki.ParseCertificateRequest(block.Bytes)
 	if err != nil {
 		return nil, fmt.Errorf("parse CSR: %w", err)
 	}
 	// RFC 2986 §4.2: verify the CSR self-signature — the requester must prove
 	// control of the private key corresponding to the CSR public key before the
 	// CA uses that public key to issue a certificate. Reject otherwise.
-	if err := csr.CheckSignature(); err != nil {
+	if err := pki.CheckCertificateRequestSignature(csr); err != nil {
 		return nil, fmt.Errorf("CSR signature verification: %w", err)
 	}
 	// RFC 2986 §4.1: the only defined CSR version is 0 (v1). Reject
@@ -316,6 +336,12 @@ func CheckPublicKeyStrength(pub any) error {
 		// nil is a sentinel meaning "no key supplied"; the caller handles it.
 		return nil
 	default:
+		if _, _, err := pki.MLDSAPublicKeyInfo(pub); err == nil {
+			return nil
+		}
+		if _, ok := pub.(*pki.CompositePublicKey); ok {
+			return nil
+		}
 		return checkSM2PublicKeyStrength(pub)
 	}
 }
@@ -447,8 +473,9 @@ func Sign(sc *SignConfig) (*SignResult, error) {
 	// reused in both the v1 fallback and v2 agentKeyBinding construction.
 	if sc.AIC != nil {
 		if sc.UserCert != nil {
-			agentSPKI, _ := x509.MarshalPKIXPublicKey(subjKey)
-			if err := VerifyDelegationAuthorization(sc.UserCert, sc.AIC, agentSPKI); err != nil {
+			agentSPKI, _ := pki.MarshalPublicKeySPKI(subjKey)
+			policy := EffectivePQCPolicy(sc.PQCPolicy, sc.PQCMigrationDeadline, time.Now())
+			if err := VerifyDelegationAuthorizationWithPolicy(sc.UserCert, sc.AIC, agentSPKI, policy); err != nil {
 				return nil, fmt.Errorf("delegation authorization validation: %w", err)
 			}
 			// sc.AIC.Version is mutated in-place by VerifyDelegationAuthorization
@@ -546,7 +573,7 @@ func Sign(sc *SignConfig) (*SignResult, error) {
 				"cn", sc.CommonName, "ca", sc.CAName, "profile", sc.Profile)
 		}
 
-		pubBytes, err := marshalPKIXPublicKey(sc.CAKey.Public())
+		pubBytes, err := pki.MarshalPublicKeySPKI(sc.CAKey.Public())
 		if err != nil {
 			return nil, fmt.Errorf("marshal public key for SKI: %w", err)
 		}
@@ -558,7 +585,7 @@ func Sign(sc *SignConfig) (*SignResult, error) {
 			if len(sc.CACert.SubjectKeyId) > 0 {
 				tmpl.AuthorityKeyId = sc.CACert.SubjectKeyId
 			} else {
-				caPubBytes, err := marshalPKIXPublicKey(sc.CACert.PublicKey)
+				caPubBytes, err := pki.SPKIDER(sc.CACert)
 				if err != nil {
 					return nil, fmt.Errorf("marshal CA public key for AKI: %w", err)
 				}
@@ -586,13 +613,13 @@ func Sign(sc *SignConfig) (*SignResult, error) {
 			// signature algorithm OID (1.2.156.10197.1.501) instead of ECDSA.
 			certDER, err = createSM2Certificate(tmpl, sc.CACert, subjPubKey, sc.CAKey)
 		} else {
-			certDER, err = x509.CreateCertificate(rand.Reader, tmpl, sc.CACert, subjPubKey, sc.CAKey)
+			certDER, err = pki.CreateCertificate(rand.Reader, tmpl, sc.CACert, subjPubKey, sc.CAKey)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("create certificate: %w", err)
 		}
-		if len(certDER) > pki.MaxHardCertDERSize {
-			return nil, fmt.Errorf("certificate DER exceeds %dKB limit (%d bytes)", pki.MaxHardCertDERSize/1024, len(certDER))
+		if err := checkCertSizeEnvelope(certDER, sc.CAKey.Public(), subjPubKey); err != nil {
+			return nil, err
 		}
 
 		var cert *x509.Certificate
@@ -603,6 +630,10 @@ func Sign(sc *SignConfig) (*SignResult, error) {
 		}
 		if err != nil {
 			return nil, fmt.Errorf("parse signed cert: %w", err)
+		}
+		policy := EffectivePQCPolicy(sc.PQCPolicy, sc.PQCMigrationDeadline, time.Now())
+		if err := EnforceIssuedCertificatePolicy(policy, cert, sc); err != nil {
+			return nil, err
 		}
 
 		caName := sc.CAName
@@ -715,6 +746,18 @@ func setHash(tmpl *x509.Certificate, hash string, signer crypto.Signer) {
 
 // isEd25519Key reports whether the signer's public key is an Ed25519 key.
 // Ed25519 signatures are always PureEd25519 — the hash selector is ignored.
+// isPQCKey reports whether pub is an ML-DSA or Composite ML-DSA key.
+func isPQCKey(pub any) bool {
+	if pub == nil {
+		return false
+	}
+	if _, _, err := pki.MLDSAPublicKeyInfo(pub); err == nil {
+		return true
+	}
+	_, ok := pub.(*pki.CompositePublicKey)
+	return ok
+}
+
 func isEd25519Key(key crypto.Signer) bool {
 	_, ok := key.Public().(ed25519.PublicKey)
 	return ok
@@ -1051,6 +1094,16 @@ func applyProfile(tmpl *x509.Certificate, sc *SignConfig) error {
 		tmpl.ExtraExtensions = append(tmpl.ExtraExtensions, ext)
 	}
 
+	// RenewalToken: embed the (already consumed) rotation authorization as a
+	// non-critical extension. Only end-entity certificates rotate.
+	if sc.RenewalToken != nil && !tmpl.IsCA && !hasExtensionOID(tmpl.ExtraExtensions, OIDRenewalToken) {
+		ext, err := sc.RenewalToken.Extension()
+		if err != nil {
+			return fmt.Errorf("build renewal token extension: %w", err)
+		}
+		tmpl.ExtraExtensions = append(tmpl.ExtraExtensions, ext)
+	}
+
 	if sc.MustStaple {
 		addMustStaple(tmpl)
 	}
@@ -1083,8 +1136,13 @@ var managementProfileOU = map[Profile]string{
 // hasPAExtension checks if the extension list already contains a PrincipalAuthorization extension,
 // avoiding duplicate additions from the common PA build section and profile branches (agent-proxy/m-*).
 func hasPAExtension(exts []pkix.Extension) bool {
+	return hasExtensionOID(exts, OIDPrincipalAuthorization)
+}
+
+// hasExtensionOID reports whether exts already contains the given OID.
+func hasExtensionOID(exts []pkix.Extension, oid asn1.ObjectIdentifier) bool {
 	for _, ext := range exts {
-		if ext.Id.Equal(OIDPrincipalAuthorization) {
+		if ext.Id.Equal(oid) {
 			return true
 		}
 	}
@@ -1661,15 +1719,18 @@ func SignCACSR(cfg *OfflineSignConfig) ([]byte, *big.Int, error) {
 	tmpl.SubjectKeyId = sha256hash(pubBytes)[:20]
 
 	// Authority Key Identifier
-	caPubBytes, _ := marshalPKIXPublicKey(cfg.CACert.PublicKey)
+	caPubBytes, _ := pki.SPKIDER(cfg.CACert)
 	tmpl.AuthorityKeyId = sha256hash(caPubBytes)[:20]
 
 	// Include extensions from CSR if present
 	tmpl.ExtraExtensions = cfg.CSR.Extensions
 
-	certDER, err := x509.CreateCertificate(rand.Reader, tmpl, cfg.CACert, cfg.CSR.PublicKey, cfg.CAKey)
+	certDER, err := pki.CreateCertificate(rand.Reader, tmpl, cfg.CACert, cfg.CSR.PublicKey, cfg.CAKey)
 	if err != nil {
 		return nil, nil, fmt.Errorf("create certificate: %w", err)
+	}
+	if err := checkCertSizeEnvelope(certDER, cfg.CSR.PublicKey, cfg.CAKey.Public()); err != nil {
+		return nil, nil, err
 	}
 
 	return certDER, serial, nil
@@ -1722,7 +1783,7 @@ func ParsePrivateKey(keyPEM []byte, keyPassword ...string) (crypto.Signer, error
 		}
 		return k, nil
 	case "PRIVATE KEY":
-		k, err := x509.ParsePKCS8PrivateKey(keyBlock.Bytes)
+		s, err := pki.ParsePrivateKeyPKCS8(keyBlock.Bytes)
 		if err != nil {
 			// SM2 keys cannot be decoded by stdlib PKCS8; try gmsm.
 			if sm2Supported {
@@ -1737,10 +1798,6 @@ func ParsePrivateKey(keyPEM []byte, keyPassword ...string) (crypto.Signer, error
 				}
 			}
 			return nil, err
-		}
-		s, ok := k.(crypto.Signer)
-		if !ok {
-			return nil, fmt.Errorf("key is not a signer")
 		}
 		if err := CheckPublicKeyStrength(s.Public()); err != nil {
 			return nil, fmt.Errorf("weak key: %w", err)
@@ -1827,6 +1884,9 @@ func LoadSigner(certPath, keyPath string, keyPassword ...string) (*x509.Certific
 		if rErr != nil {
 			return nil, nil, fmt.Errorf("remote signer: %w", rErr)
 		}
+		if !publicKeysEqual(cert.PublicKey, rs.Public()) {
+			return nil, nil, fmt.Errorf("remote signer: HSM public key for alias %q does not match CA certificate %s", alias, certPath)
+		}
 		signerCache.Store(keyPath, &signerCacheEntry{cert, rs})
 		return cert, rs, nil
 	}
@@ -1868,7 +1928,7 @@ func KeyToPEM(key crypto.Signer) ([]byte, error) {
 		}
 		return der, nil
 	}
-	der, err := x509.MarshalPKCS8PrivateKey(exportSM2Key(key))
+	der, err := pki.MarshalPrivateKeyPKCS8(exportSM2Key(key))
 	if err != nil {
 		return nil, fmt.Errorf("marshal key: %w", err)
 	}

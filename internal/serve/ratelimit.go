@@ -4,6 +4,7 @@
 package serve
 
 import (
+	"net/http"
 	"sync"
 	"time"
 
@@ -15,6 +16,8 @@ type RateLimiter struct {
 	mu       sync.Mutex
 	rate     rate.Limit
 	burst    int
+	done     chan struct{}
+	stopOnce sync.Once
 }
 
 type visitor struct {
@@ -29,9 +32,33 @@ func NewRateLimiter(rps float64, burst int) *RateLimiter {
 		visitors: make(map[string]*visitor),
 		rate:     rate.Limit(rps),
 		burst:    burst,
+		done:     make(chan struct{}),
 	}
 	go rl.cleanup(1 * time.Minute)
 	return rl
+}
+
+// Stop terminates the background cleanup goroutine.
+func (rl *RateLimiter) Stop() {
+	if rl == nil {
+		return
+	}
+	rl.stopOnce.Do(func() { close(rl.done) })
+}
+
+// Middleware returns an http.Handler wrapper enforcing the per-IP limit. Used
+// by standalone TSA/OCSP listeners that do not go through Server.ServeHTTP.
+func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
+	if rl == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !rl.Allow(requestIP(r.RemoteAddr)) {
+			http.Error(w, "too many requests", http.StatusTooManyRequests)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (rl *RateLimiter) Allow(ip string) bool {
@@ -61,7 +88,12 @@ func (rl *RateLimiter) cleanup(interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
-	for range ticker.C {
+	for {
+		select {
+		case <-rl.done:
+			return
+		case <-ticker.C:
+		}
 		rl.mu.Lock()
 		for ip, v := range rl.visitors {
 			if time.Since(v.lastSeen) > 1*time.Minute {

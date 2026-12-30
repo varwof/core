@@ -12,6 +12,8 @@ github.com/census-instrumentation/opencensus-proto v0.2.1/go.mod h1:f6KPmirojxKA
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/client9/misspell v0.3.4/go.mod h1:qj6jICC3Q7zFZvVWo7KLAzC3yx5G7kyvSDkc90ppPyw=
+github.com/cloudflare/circl v1.6.4 h1:pOXuDTCEYyzydgUpQ0CQz3LsinKjiSk6nNP5Lt5K64U=
+github.com/cloudflare/circl v1.6.4/go.mod h1:YxarevkLlbaHuWsxG6vmYNWBEsSp4pnp7j+4VljMavY=
 github.com/cncf/udpa/go v0.0.0-20191209042840-269d4d468f6f/go.mod h1:M8M6+tZqaGXZJjfX53e64911xZQV5JYwmTeXPW+k8Sc=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc h1:U9qPSI2PIWSS1VwoXQT9A3Wy9MM3WgvqSxFWenqJduM=
@@ -109,14 +111,14 @@ github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
 github.com/tjfoc/gmsm v1.4.1 h1:aMe1GlZb+0bLjn+cKTPEvvn9oUEBlJitaZiiBwsbgho=
 github.com/tjfoc/gmsm v1.4.1/go.mod h1:j4INPkHWMrhJb38G+J6W4Tw0AbuN8Thu3PbdVYhVcTE=
-github.com/varwof/engine v0.2.0 h1:e61VEpS022QNm+dbU353DnIqzL+FIyqQ7Lx+JHfw+AM=
-github.com/varwof/engine v0.2.0/go.mod h1:yeTTd4PFDJUNzBN8DF9mALmrMkTGwogfNmoDvQUiaTs=
+github.com/varwof/engine v0.3.0 h1:fZlQQ8nfUbD0SxeIZhezOZI5bANhoVJdKWo0jYhq/Dw=
+github.com/varwof/engine v0.3.0/go.mod h1:yeTTd4PFDJUNzBN8DF9mALmrMkTGwogfNmoDvQUiaTs=
 github.com/varwof/pkcs7 v0.1.1 h1:6pstcafNQ36t9RfNVpq6Jw+El86noER1zR/aq26+0v4=
 github.com/varwof/pkcs7 v0.1.1/go.mod h1:5ZDmWtTHfGamWu4DP3EutQF1MOHoMzSRovXWYbSg8qQ=
 github.com/varwof/register v0.1.0 h1:zgjSc44LPfGjJVWzHZjQZ76AG8ZhDMi9lYl4CKO9iCI=
 github.com/varwof/register v0.1.0/go.mod h1:0U/o9B53AqmuQD5Yj1kOJzFssE6ItnLZFgxH5SYqFq4=
-github.com/varwof/types v0.6.0 h1:88xdcReaEfP/LAh4kNjhUYP824tqhI6UFLXeBk69oR8=
-github.com/varwof/types v0.6.0/go.mod h1:kMpDf3NfwRGSd7OKAH6m6U41A78ITv4RwniSs+1U3Zs=
+github.com/varwof/types v0.9.0 h1:Wt98x+gR6WXNM6tQF6PjvJtP/bQIzlQdN7ofxDMv3+Y=
+github.com/varwof/types v0.9.0/go.mod h1:wjvX0SsM3GPFUw7Po0T51nTuHmFcGgAAyqiTabU4S8g=
 golang.org/x/crypto v0.0.0-20190308221718-c2843e01d9a2/go.mod h1:djNgcEr1/C05ACkg1iLfiJU5Ep61QUkGW8qpdssI0+w=
 golang.org/x/crypto v0.0.0-20200622213623-75b288015ac9/go.mod h1:LzIPMQfyMNhhGPhUkYOs5KpL4U8rLKemX1yGLhDgUto=
 golang.org/x/crypto v0.0.0-20201012173705-84dcc777aaee/go.mod h1:LzIPMQfyMNhhGPhUkYOs5KpL4U8rLKemX1yGLhDgUto=

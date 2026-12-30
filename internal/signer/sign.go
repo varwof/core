@@ -16,7 +16,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/varwof/core/internal/pqcms"
 	"github.com/varwof/pkcs7"
+	pki "github.com/varwof/types"
 )
 
 type Config struct {
@@ -39,7 +41,7 @@ func SignDetached(filePath string, cfg *Config) (string, error) {
 		return "", fmt.Errorf("read file: %w", err)
 	}
 
-	sdDER, err := pkcs7.BuildSignedDataWithHash(
+	sdDER, err := pqcms.BuildSignedDataWithHash(
 		pkcs7.OIDData,
 		data,
 		cfg.Cert,
@@ -65,7 +67,7 @@ func SignEmbedded(filePath string, cfg *Config) error {
 		return fmt.Errorf("read file: %w", err)
 	}
 
-	sdDER, err := pkcs7.BuildSignedDataWithHash(
+	sdDER, err := pqcms.BuildSignedDataWithHash(
 		pkcs7.OIDData,
 		data,
 		cfg.Cert,
@@ -194,7 +196,15 @@ func verifyPKCS7(data, sigData []byte, rootCAs *x509.CertPool, currentTime time.
 		return fmt.Errorf("signer certificate not found in PKCS#7")
 	}
 
-	if err := verifySignature(signerCert.PublicKey, hash, sigHash, si.Signature); err != nil {
+	pub, pubErr := pki.CertificatePublicKey(signerCert)
+	if pubErr == nil && pki.IsPQCPublicKey(pub) {
+		handled, pErr := pki.VerifyPQCSignature(
+			pki.AlgorithmIdentifier{Algorithm: si.SignatureAlgorithm.Algorithm},
+			attrDER, si.Signature, pub)
+		if !handled || pErr != nil {
+			return fmt.Errorf("PQC signature verification failed: handled=%v err=%v", handled, pErr)
+		}
+	} else if err := verifySignature(signerCert.PublicKey, hash, sigHash, si.Signature); err != nil {
 		return err
 	}
 

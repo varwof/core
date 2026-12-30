@@ -22,6 +22,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/varwof/types/aicjwt"
@@ -142,25 +143,50 @@ func oauthVerifyDPoP(proof, accessToken, htm, htu string, now time.Time, replay 
 	return pub, nil
 }
 
-// memNonceStore is an in-memory replay guard (used by oauthPresenterKey
-// for DPoP proofs).
+// memNonceStore is an in-memory replay guard with TTL pruning (used for
+// OAuth DPoP proof jti values). It is safe for concurrent use.
 type memNonceStore struct {
-	m map[string]bool
+	mu        sync.Mutex
+	m         map[string]time.Time
+	ttl       time.Duration
+	lastPrune time.Time
 }
 
-// CheckAndAdd records the nonce; a repeated nonce is rejected.
+// CheckAndAdd records the nonce; a repeated, unexpired nonce is rejected.
 func (s *memNonceStore) CheckAndAdd(nonce string) error {
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.m == nil {
-		s.m = map[string]bool{}
+		s.m = map[string]time.Time{}
 	}
-	if s.m[nonce] {
+	if s.ttl <= 0 {
+		s.ttl = 5 * time.Minute
+	}
+	if s.lastPrune.IsZero() || now.Sub(s.lastPrune) > s.ttl/2 || len(s.m) > 10000 {
+		for k, exp := range s.m {
+			if !now.Before(exp) {
+				delete(s.m, k)
+			}
+		}
+		s.lastPrune = now
+	}
+	if exp, ok := s.m[nonce]; ok && now.Before(exp) {
 		return &aicjwt.NonceReuseError{Nonce: nonce}
 	}
-	s.m[nonce] = true
+	s.m[nonce] = now.Add(s.ttl)
 	return nil
 }
 
 // oauthNewMemNonceStore returns a fresh in-memory nonce store.
 func oauthNewMemNonceStore() aicjwt.NonceStore {
-	return &memNonceStore{m: map[string]bool{}}
+	return &memNonceStore{m: map[string]time.Time{}, ttl: 5 * time.Minute}
+}
+
+// dpopNonceStore returns the process-wide DPoP replay store for this Server.
+func (s *Server) dpopNonceStore() aicjwt.NonceStore {
+	s.dpopOnce.Do(func() {
+		s.dpopNonces = oauthNewMemNonceStore()
+	})
+	return s.dpopNonces
 }

@@ -9,35 +9,39 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"fmt"
+
+	pki "github.com/varwof/types"
 	"time"
 
 	"github.com/varwof/engine/db"
 )
 
 type CreateConfig struct {
-	DB                *db.DB
-	Name              string
-	SubjectName       string // optional, overrides Name as CN
-	Profile           Profile
-	Parent            *x509.Certificate
-	ParentKey         crypto.Signer
-	KeyType           string
-	ReuseKey          crypto.Signer
-	Validity          time.Duration
-	CRLBaseURL        string
-	PermittedDomains  []string
-	ExcludedDomains   []string
-	PermittedEmails   []string
-	ExcludedEmails    []string
-	PermittedURIs     []string
-	ExcludedURIs      []string
-	PermittedIPRanges []string
-	ExcludedIPRanges  []string
-	DefaultCountry    string
-	DefaultOrg        string
-	MaxPathLen        int // override profile default (0 = use profile default)
-	OCSPURL           string
-	IssuerURL         string
+	DB                   *db.DB
+	Name                 string
+	SubjectName          string // optional, overrides Name as CN
+	Profile              Profile
+	Parent               *x509.Certificate
+	ParentKey            crypto.Signer
+	KeyType              string
+	ReuseKey             crypto.Signer
+	Validity             time.Duration
+	CRLBaseURL           string
+	PermittedDomains     []string
+	ExcludedDomains      []string
+	PermittedEmails      []string
+	ExcludedEmails       []string
+	PermittedURIs        []string
+	ExcludedURIs         []string
+	PermittedIPRanges    []string
+	ExcludedIPRanges     []string
+	DefaultCountry       string
+	DefaultOrg           string
+	MaxPathLen           int // override profile default (0 = use profile default)
+	OCSPURL              string
+	IssuerURL            string
+	PQCPolicy            string
+	PQCMigrationDeadline string
 }
 
 func IsRootCAProfile(p Profile) bool {
@@ -134,7 +138,7 @@ func CreateCA(cfg *CreateConfig) (*CreateResult, error) {
 		addCRLDP(tmpl, cfg.CRLBaseURL, cfg.Parent.Subject.CommonName, 0, nil)
 	}
 
-	pubBytes, _ := x509.MarshalPKIXPublicKey(signer.Public())
+	pubBytes, _ := pki.MarshalPublicKeySPKI(signer.Public())
 	ski := sha256hash(pubBytes)[:20]
 	tmpl.SubjectKeyId = ski
 
@@ -144,7 +148,7 @@ func CreateCA(cfg *CreateConfig) (*CreateResult, error) {
 	if cfg.Parent != nil {
 		signingCert = cfg.Parent
 		signingKey = cfg.ParentKey
-		caPubBytes, _ := x509.MarshalPKIXPublicKey(cfg.Parent.PublicKey)
+		caPubBytes, _ := pki.SPKIDER(cfg.Parent)
 		tmpl.AuthorityKeyId = sha256hash(caPubBytes)[:20]
 	} else {
 		signingCert = tmpl
@@ -152,14 +156,21 @@ func CreateCA(cfg *CreateConfig) (*CreateResult, error) {
 		tmpl.AuthorityKeyId = ski
 	}
 
-	certDER, err := x509.CreateCertificate(rand.Reader, tmpl, signingCert, signer.Public(), signingKey)
+	certDER, err := pki.CreateCertificate(rand.Reader, tmpl, signingCert, signer.Public(), signingKey)
 	if err != nil {
 		return nil, fmt.Errorf("create certificate: %w", err)
+	}
+	if err := checkCertSizeEnvelope(certDER, signer.Public(), signingKey.Public()); err != nil {
+		return nil, err
 	}
 
 	cert, err := x509.ParseCertificate(certDER)
 	if err != nil {
 		return nil, fmt.Errorf("parse signed cert: %w", err)
+	}
+	policy := EffectivePQCPolicy(cfg.PQCPolicy, cfg.PQCMigrationDeadline, time.Now())
+	if err := EnforceCertificatePolicy(policy, cert, signer.Public(), signingKey.Public()); err != nil {
+		return nil, err
 	}
 
 	record := &db.CAMeta{

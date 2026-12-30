@@ -240,6 +240,8 @@ func issueSigner(cfg *internal.Config, caName, chainPath, cn, profileName string
 		}
 	}
 	result, err := ca.Sign(&ca.SignConfig{
+		PQCPolicy:             cfg.PQCPolicy,
+		PQCMigrationDeadline:  cfg.PQCMigrationDeadline,
 		DB:                    database,
 		CAKey:                 issuerKey,
 		CACert:                issuerCert,

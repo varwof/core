@@ -66,8 +66,10 @@ func cmdVerifyPath(cfg *internal.Config, args []string) error {
 	}
 
 	opts := ca.VerifyPathOptions{
-		VerifyPolicy: *verifyPolicy,
-		MaxDepth:     *maxDepth,
+		VerifyPolicy:         *verifyPolicy,
+		MaxDepth:             *maxDepth,
+		PQCPolicy:            cfg.PQCPolicy,
+		PQCMigrationDeadline: cfg.PQCMigrationDeadline,
 	}
 	if *policy != "" {
 		for _, p := range splitComma(*policy) {

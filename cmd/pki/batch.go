@@ -19,6 +19,8 @@ import (
 	"github.com/varwof/core/internal"
 	"github.com/varwof/core/internal/ca"
 	"github.com/varwof/engine/db"
+
+	pki "github.com/varwof/types"
 )
 
 func cmdBatch(cfg *internal.Config, args []string) error {
@@ -130,6 +132,10 @@ func cmdBatch(cfg *internal.Config, args []string) error {
 		}
 
 		signCfg := &ca.SignConfig{
+
+			PQCPolicy: cfg.PQCPolicy,
+
+			PQCMigrationDeadline:  cfg.PQCMigrationDeadline,
 			DB:                    database,
 			CAKey:                 issuerKey,
 			CACert:                issuerCert,
@@ -182,7 +188,7 @@ func cmdBatch(cfg *internal.Config, args []string) error {
 				errCount++
 				continue
 			}
-			privDER, err := x509.MarshalPKCS8PrivateKey(result.PrivateKey)
+			privDER, err := pki.MarshalPrivateKeyPKCS8(result.PrivateKey)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "line %d (%s): marshal key: %v\n", lineNo, cn, err)
 				errCount++

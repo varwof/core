@@ -50,5 +50,7 @@ go build -ldflags "-X main.version=1.0.1" -o pki ./cmd/pki/
 - [ ] All tests pass (`go test ./...`)
 - [ ] Zero warnings (`go vet ./...`)
 - [ ] Version number updated
+- [ ] `types` / `engine` dependencies tagged and local `replace` directives removed from `go.mod`
+- [ ] Cross-language PQC interop script passes (`types/scripts/check-pqc-interop.sh`)
 - [ ] Git tag created and pushed
 - [ ] Release binaries verified

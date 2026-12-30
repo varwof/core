@@ -114,6 +114,10 @@ func cmdRenew(cfg *internal.Config, args []string) error {
 	}
 
 	signCfg := &ca.SignConfig{
+
+		PQCPolicy: cfg.PQCPolicy,
+
+		PQCMigrationDeadline:  cfg.PQCMigrationDeadline,
 		DB:                    database,
 		CAKey:                 issuerKey,
 		CACert:                issuerCert,

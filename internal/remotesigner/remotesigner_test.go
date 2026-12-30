@@ -4,9 +4,12 @@
 package remotesigner
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -23,6 +26,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	pki "github.com/varwof/types"
 )
 
 func generateTestPubKeyPEM(t *testing.T) string {
@@ -582,6 +587,121 @@ func TestNew_WithCACert_FileNotFound(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "read CA cert") {
 		t.Errorf("expected 'read CA cert' error, got: %v", err)
+	}
+}
+
+func TestSign_PQCMLDSA(t *testing.T) {
+	key, err := pki.MLDSAGenerateKey("ML-DSA-65")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spki, err := pki.MarshalMLDSAPublicKeySPKI(key.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: spki})
+	pubB64 := base64.StdEncoding.EncodeToString(pubPEM)
+	var gotAlg string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/pubkey", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]string{"public_key": pubB64})
+	})
+	mux.HandleFunc("/v1/sign", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			KeyAlias  string `json:"key_alias"`
+			Algorithm string `json:"algorithm"`
+			Message   string `json:"message"`
+			Hash      string `json:"hash"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		gotAlg = req.Algorithm
+		if req.Message == "" || req.Hash != "" {
+			http.Error(w, "expected raw message and no digest", 400)
+			return
+		}
+		msg, _ := base64.StdEncoding.DecodeString(req.Message)
+		sig, err := pki.MLDSASign("ML-DSA-65", key, msg)
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"signature": base64.StdEncoding.EncodeToString(sig)})
+	})
+	ts := httptest.NewTLSServer(mux)
+	defer ts.Close()
+	rs, err := New(newMockHSMProxyConfig(t, ts))
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := []byte("pqc message")
+	sig, err := rs.Sign(rand.Reader, msg, crypto.Hash(0))
+	if err != nil {
+		t.Fatalf("Sign(PQC): %v", err)
+	}
+	if gotAlg != "ML-DSA-65" {
+		t.Fatalf("algorithm = %q, want ML-DSA-65", gotAlg)
+	}
+	if len(sig) == 0 {
+		t.Fatal("empty signature")
+	}
+}
+
+func TestSign_RSAPSSOptions(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: spki})
+	pubB64 := base64.StdEncoding.EncodeToString(pubPEM)
+	var gotPadding, gotHashAlg string
+	var gotSalt int
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/pubkey", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]string{"public_key": pubB64})
+	})
+	mux.HandleFunc("/v1/sign", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Padding       string `json:"padding"`
+			HashAlg       string `json:"hash_alg"`
+			PSSSaltLength int    `json:"pss_salt_length"`
+			Hash          string `json:"hash"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		gotPadding, gotHashAlg, gotSalt = req.Padding, req.HashAlg, req.PSSSaltLength
+		digest, _ := base64.StdEncoding.DecodeString(req.Hash)
+		sig, err := rsa.SignPSS(rand.Reader, key, crypto.SHA256, digest, &rsa.PSSOptions{
+			SaltLength: rsa.PSSSaltLengthEqualsHash, Hash: crypto.SHA256,
+		})
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"signature": base64.StdEncoding.EncodeToString(sig)})
+	})
+	ts := httptest.NewTLSServer(mux)
+	defer ts.Close()
+	rs, err := New(newMockHSMProxyConfig(t, ts))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256([]byte("pss data"))
+	if _, err := rs.Sign(rand.Reader, digest[:], &rsa.PSSOptions{
+		SaltLength: rsa.PSSSaltLengthEqualsHash, Hash: crypto.SHA256,
+	}); err != nil {
+		t.Fatalf("Sign(PSS): %v", err)
+	}
+	if gotPadding != "pss" || gotHashAlg != "sha256" || gotSalt != int(rsa.PSSSaltLengthEqualsHash) {
+		t.Fatalf("PSS request metadata = padding:%q hash_alg:%q salt:%d", gotPadding, gotHashAlg, gotSalt)
 	}
 }
 

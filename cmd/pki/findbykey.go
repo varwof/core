@@ -11,6 +11,8 @@ import (
 	"encoding/pem"
 	"flag"
 	"fmt"
+
+	pki "github.com/varwof/types"
 	"os"
 	"text/tabwriter"
 
@@ -132,7 +134,7 @@ func spkiHashFromKey(path string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("key does not expose public key")
 	}
-	pubBytes, err := x509.MarshalPKIXPublicKey(pub.Public())
+	pubBytes, err := pki.MarshalPublicKeySPKI(pub.Public())
 	if err != nil {
 		return "", fmt.Errorf("marshal public key: %w", err)
 	}

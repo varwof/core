@@ -94,6 +94,21 @@ func redactSensitiveFields(m map[string]interface{}) {
 	}
 }
 
+// apiAdminFlush handles POST /api/v1/admin/flush: synchronously drains the
+// memory engine / record buffer so a subsequent DB backup is consistent.
+func (s *Server) apiAdminFlush(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.apiErr(w, r, http.StatusMethodNotAllowed, "api.method_not_allowed", "")
+		return
+	}
+	if err := s.FlushAllPending(); err != nil {
+		s.apiErr(w, r, http.StatusInternalServerError, "api.flush_failed", err.Error())
+		return
+	}
+	s.auditLog(r, "admin_flush", "flushed pending engine/record buffer")
+	apiOK(w, map[string]any{"status": "flushed"})
+}
+
 // apiUpdateConfig handles PUT /api/v1/admin/config
 func (s *Server) apiUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	var req struct {

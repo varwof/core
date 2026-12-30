@@ -58,13 +58,15 @@ func cmdSubCACreate(cfg *internal.Config, args []string) error {
 	}
 
 	subCfg := &ca.SubCAConfig{
-		Name:       *name,
-		ParentCA:   *parentCA,
-		KeyType:    *keyType,
-		Validity:   time.Duration(*validity) * 24 * time.Hour,
-		MaxPathLen: *maxPathLen,
-		Protocol:   *protocol,
-		CRLBaseURL: cfg.CRL.CRLBaseURL,
+		Name:                 *name,
+		ParentCA:             *parentCA,
+		KeyType:              *keyType,
+		Validity:             time.Duration(*validity) * 24 * time.Hour,
+		MaxPathLen:           *maxPathLen,
+		Protocol:             *protocol,
+		CRLBaseURL:           cfg.CRL.CRLBaseURL,
+		PQCPolicy:            cfg.PQCPolicy,
+		PQCMigrationDeadline: cfg.PQCMigrationDeadline,
 	}
 
 	result, err := ca.IssueSubCA(database, subCfg, parentCert, parentKey)

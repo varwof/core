@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/varwof/engine/db"
+	pki "github.com/varwof/types"
 )
 
 // ─────────────────────────────────────────────────────────────────────
@@ -176,6 +177,12 @@ type VerifyPathOptions struct {
 	// Default 16 (RFC 5280 recommends ≤ 8 for normal PKIs, but bridge CA
 	// chains can be longer).
 	MaxDepth int
+	// PQCPolicy selects the AIC-03 deployment profile. When pqc-required,
+	// every leaf/intermediate signature and subject key, and the trust anchor's
+	// subject key, must be ML-DSA or Composite ML-DSA. The trust anchor's own
+	// self-signature is exempt as specified by the draft.
+	PQCPolicy            string
+	PQCMigrationDeadline string
 }
 
 // BuildChain builds a certificate path from leaf up to a trust anchor using
@@ -281,7 +288,7 @@ func VerifyPath(chain []*x509.Certificate, src CertSource, opts VerifyPathOption
 		}
 		if i+1 < len(chain) {
 			parent := chain[i+1]
-			if err := c.CheckSignatureFrom(parent); err != nil {
+			if err := pki.CheckSignatureFrom(c, parent); err != nil {
 				res.RejectReason = fmt.Sprintf("signature from %s: %v", parent.Subject.CommonName, err)
 				return res, nil
 			}
@@ -351,6 +358,43 @@ func VerifyPath(chain []*x509.Certificate, src CertSource, opts VerifyPathOption
 		// Caller owns trust; self-signed terminal implies root.
 		root := chain[len(chain)-1]
 		res.RootIsTrusted = bytesEqual(root.RawSubject, root.RawIssuer)
+	}
+
+	effectivePolicy := EffectivePQCPolicy(opts.PQCPolicy, opts.PQCMigrationDeadline, now)
+	if effectivePolicy != "" {
+		policy, err := ParsePQCPolicy(effectivePolicy)
+		if err != nil {
+			return nil, err
+		}
+		if policy == PQCPolicyPQCRequired {
+			ap := AlgorithmPolicyFor(policy)
+			for i, c := range chain {
+				isTrustAnchor := i == len(chain)-1 && res.RootIsTrusted
+				if isTrustAnchor {
+					pub, err := pki.CertificatePublicKey(c)
+					if err != nil || !pki.IsPQCPublicKey(pub) {
+						res.RejectReason = fmt.Sprintf("pqc-required: trust anchor %s subject key is not ML-DSA or Composite ML-DSA",
+							c.Subject.CommonName)
+						return res, nil
+					}
+					continue
+				}
+				if err := pki.ValidateCertificatePolicy(c, ap); err != nil {
+					res.RejectReason = fmt.Sprintf("pqc-required: certificate %d (%s): %v",
+						i, c.Subject.CommonName, err)
+					return res, nil
+				}
+			}
+		}
+		if policy == PQCPolicyLegacyClassical {
+			for i, c := range chain {
+				if err := EnforceCertificatePolicy(policy, c); err != nil {
+					res.RejectReason = fmt.Sprintf("legacy-classical: certificate %d (%s): %v",
+						i, c.Subject.CommonName, err)
+					return res, nil
+				}
+			}
+		}
 	}
 
 	if opts.VerifyPolicy {
@@ -544,7 +588,7 @@ func EvaluatePolicy(chain []*x509.Certificate, opts VerifyPathOptions) (*PolicyD
 	}
 
 	dec := &PolicyDecision{
-		InhibitAnyPolicyHit:   inhibitAnyPolicyHit,
+		InhibitAnyPolicyHit:    inhibitAnyPolicyHit,
 		ExplicitPolicyRequired: explicitPolicyRequired,
 	}
 	for p := range matched {

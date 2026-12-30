@@ -18,6 +18,8 @@ import (
 	"github.com/varwof/core/internal"
 	"github.com/varwof/core/internal/ca"
 	"github.com/varwof/engine/db"
+
+	pki "github.com/varwof/types"
 )
 
 var fullInitSubCAs = []struct {
@@ -417,6 +419,10 @@ func cmdInitFull(cfg *internal.Config, args []string) error {
 		fmt.Println("  before running pki serve.")
 		fmt.Println("    export PKI_KEY_PASSWORD=" + *encPassword)
 		fmt.Println("    cd " + *baseDir + " && pki serve")
+	} else {
+		fmt.Println()
+		fmt.Println("  ⚠ WARNING: CA private keys were written unencrypted (no --encrypt-keys).")
+		fmt.Println("  For production use --encrypt-keys or move CA keys to an HSM/remote signer.")
 	}
 	return nil
 }
@@ -439,20 +445,24 @@ func issueServiceCert(database *db.DB, cfg *internal.Config, baseDir string, org
 	}
 
 	signCfg := &ca.SignConfig{
-		DB:             database,
-		CAKey:          issuerKey,
-		CACert:         issuerCert,
-		CAName:         subCAName,
-		CommonName:     s.CN,
-		SubjectPubKey:  privKey.Public(),
-		Profile:        ca.Profile(s.Profile),
-		Hash:           cfg.Defaults.Hash,
-		Validity:       365 * 24 * time.Hour,
-		CRLBaseURL:     cfg.CRL.CRLBaseURL,
-		OCSPURL:        cfg.Defaults.OCSPURL,
-		IssuerURL:      cfg.Defaults.IssuerURL,
-		DefaultOrg:     cfg.Defaults.DefaultOrg,
-		DefaultCountry: cfg.Defaults.DefaultCountry,
+
+		PQCPolicy: cfg.PQCPolicy,
+
+		PQCMigrationDeadline: cfg.PQCMigrationDeadline,
+		DB:                   database,
+		CAKey:                issuerKey,
+		CACert:               issuerCert,
+		CAName:               subCAName,
+		CommonName:           s.CN,
+		SubjectPubKey:        privKey.Public(),
+		Profile:              ca.Profile(s.Profile),
+		Hash:                 cfg.Defaults.Hash,
+		Validity:             365 * 24 * time.Hour,
+		CRLBaseURL:           cfg.CRL.CRLBaseURL,
+		OCSPURL:              cfg.Defaults.OCSPURL,
+		IssuerURL:            cfg.Defaults.IssuerURL,
+		DefaultOrg:           cfg.Defaults.DefaultOrg,
+		DefaultCountry:       cfg.Defaults.DefaultCountry,
 	}
 	if s.CAScope != "" {
 		signCfg.CAScope = []string{s.CAScope}
@@ -473,7 +483,7 @@ func issueServiceCert(database *db.DB, cfg *internal.Config, baseDir string, org
 	if err := os.WriteFile(certPath, ca.CertToPEM(result.CertDER), 0644); err != nil {
 		return err
 	}
-	keyDER, err := x509.MarshalPKCS8PrivateKey(privKey)
+	keyDER, err := pki.MarshalPrivateKeyPKCS8(privKey)
 	if err != nil {
 		return err
 	}
@@ -586,7 +596,12 @@ func generateConfig(baseDir, configPath, domain, org, authzPath, capSchemesDir s
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(configPath, data, 0644)
+	// The config may later carry plaintext CA/LDAP/SMTP passwords; write it
+	// owner-only (consistent with `config set`).
+	if err := os.WriteFile(configPath, data, 0600); err != nil {
+		return err
+	}
+	return os.Chmod(configPath, 0600)
 }
 
 // copyTree recursively copies src into dst (files keep their mode).
@@ -645,17 +660,19 @@ type caCreateOpts struct {
 
 func createCA(database *db.DB, cfg *internal.Config, o caCreateOpts) error {
 	cc := &ca.CreateConfig{
-		DB:             database,
-		Name:           o.name,
-		Profile:        ca.Profile(o.profile),
-		KeyType:        o.keyType,
-		Validity:       time.Duration(o.validity) * 24 * time.Hour,
-		DefaultCountry: cfg.Defaults.DefaultCountry,
-		DefaultOrg:     cfg.Defaults.DefaultOrg,
-		MaxPathLen:     o.maxPathLen,
-		OCSPURL:        cfg.Defaults.OCSPURL,
-		IssuerURL:      cfg.Defaults.IssuerURL,
-		CRLBaseURL:     cfg.CRL.CRLBaseURL,
+		DB:                   database,
+		Name:                 o.name,
+		Profile:              ca.Profile(o.profile),
+		KeyType:              o.keyType,
+		Validity:             time.Duration(o.validity) * 24 * time.Hour,
+		DefaultCountry:       cfg.Defaults.DefaultCountry,
+		DefaultOrg:           cfg.Defaults.DefaultOrg,
+		MaxPathLen:           o.maxPathLen,
+		OCSPURL:              cfg.Defaults.OCSPURL,
+		IssuerURL:            cfg.Defaults.IssuerURL,
+		CRLBaseURL:           cfg.CRL.CRLBaseURL,
+		PQCPolicy:            cfg.PQCPolicy,
+		PQCMigrationDeadline: cfg.PQCMigrationDeadline,
 	}
 
 	r, err := ca.CreateCA(cc)
@@ -696,18 +713,20 @@ func createSubCA(database *db.DB, cfg *internal.Config, o caCreateOpts) error {
 	}
 
 	cc := &ca.CreateConfig{
-		DB:             database,
-		Name:           o.name,
-		Profile:        ca.Profile(o.profile),
-		KeyType:        o.keyType,
-		Validity:       time.Duration(o.validity) * 24 * time.Hour,
-		Parent:         parentCert,
-		ParentKey:      parentKey,
-		DefaultCountry: cfg.Defaults.DefaultCountry,
-		DefaultOrg:     cfg.Defaults.DefaultOrg,
-		OCSPURL:        cfg.Defaults.OCSPURL,
-		IssuerURL:      cfg.Defaults.IssuerURL,
-		CRLBaseURL:     cfg.CRL.CRLBaseURL,
+		DB:                   database,
+		Name:                 o.name,
+		Profile:              ca.Profile(o.profile),
+		KeyType:              o.keyType,
+		Validity:             time.Duration(o.validity) * 24 * time.Hour,
+		Parent:               parentCert,
+		ParentKey:            parentKey,
+		DefaultCountry:       cfg.Defaults.DefaultCountry,
+		DefaultOrg:           cfg.Defaults.DefaultOrg,
+		OCSPURL:              cfg.Defaults.OCSPURL,
+		IssuerURL:            cfg.Defaults.IssuerURL,
+		CRLBaseURL:           cfg.CRL.CRLBaseURL,
+		PQCPolicy:            cfg.PQCPolicy,
+		PQCMigrationDeadline: cfg.PQCMigrationDeadline,
 	}
 
 	if o.nameConstraints != nil {

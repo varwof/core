@@ -125,16 +125,18 @@ func (s *Server) apiCreateSubCA(w http.ResponseWriter, r *http.Request) {
 	// Create sub-CA
 	serverCfg := s.getConfig()
 	cfg := &ca.SubCAConfig{
-		Name:             req.Name,
-		ParentCA:         req.ParentCA,
-		KeyType:          req.KeyType,
-		Validity:         validity,
-		MaxPathLen:       req.MaxPathLen,
-		KeyUsage:         req.KeyUsage,
-		Protocol:         req.Protocol,
-		PermittedDomains: req.PermittedDomains,
-		ExcludedDomains:  req.ExcludedDomains,
-		CRLBaseURL:       serverCfg.CRL.CRLBaseURL,
+		Name:                 req.Name,
+		ParentCA:             req.ParentCA,
+		KeyType:              req.KeyType,
+		Validity:             validity,
+		MaxPathLen:           req.MaxPathLen,
+		KeyUsage:             req.KeyUsage,
+		Protocol:             req.Protocol,
+		PermittedDomains:     req.PermittedDomains,
+		ExcludedDomains:      req.ExcludedDomains,
+		CRLBaseURL:           serverCfg.CRL.CRLBaseURL,
+		PQCPolicy:            serverCfg.PQCPolicy,
+		PQCMigrationDeadline: serverCfg.PQCMigrationDeadline,
 	}
 
 	result, err := ca.IssueSubCA(database, cfg, parentCert, parentKey)
@@ -388,10 +390,10 @@ func (s *Server) auditActor(r *http.Request) string {
 	return "unknown"
 }
 
-// auditLog records an audit entry, ignoring errors (audit must not block the
-// primary operation).
+// auditLog records an audit entry (audit must not block the primary operation,
+// but failures are logged).
 func (s *Server) auditLog(r *http.Request, action, detail string) {
-	_ = s.getDB().LogAudit(s.auditActor(r), r.RemoteAddr, r.Method, r.URL.Path, action, detail)
+	logAuditDB(s.getDB(), s.auditActor(r), r.RemoteAddr, r.Method, r.URL.Path, action, detail)
 }
 
 // getParentCAKey retrieves the private key for a parent CA.

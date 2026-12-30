@@ -25,6 +25,7 @@ import (
 	"github.com/varwof/core/internal/tsa"
 	"github.com/varwof/engine/db"
 	"github.com/varwof/engine/engine"
+	"github.com/varwof/types/aicjwt"
 )
 
 type caTreeCacheEntry struct {
@@ -63,6 +64,11 @@ type Server struct {
 
 	loginMu       sync.Mutex
 	loginAttempts map[string]loginAttempt
+
+	// dpopNonces is the process-wide replay guard for OAuth DPoP proof jti
+	// values (must survive across requests, unlike a per-request store).
+	dpopOnce   sync.Once
+	dpopNonces aicjwt.NonceStore
 
 	// recordBuffer batch-buffers issued certificate records (single-issue high-throughput mode).
 	// Enabled via EnableRecordBuffer; when nil, single-issue writes go directly to the database synchronously.
@@ -430,12 +436,31 @@ func (s *Server) StopRecordBuffer() {
 // engine owns the write pipeline its pending writes are flushed instead.
 func (s *Server) FlushRecordBuffer() {
 	if e := s.getEngine(); e != nil {
-		e.FlushAll()
+		_ = e.FlushAll()
 		return
 	}
 	if s.recordBuffer != nil {
 		s.recordBuffer.flushAll()
 	}
+}
+
+// FlushAllPending synchronously drains the memory engine or record buffer and
+// reports an error if any pending records could not be persisted. Used by the
+// backup pre-flight endpoint so a DB snapshot is consistent with issued certs.
+func (s *Server) FlushAllPending() error {
+	if e := s.getEngine(); e != nil {
+		if err := e.FlushAll(); err != nil {
+			return fmt.Errorf("flush engine: %w", err)
+		}
+		return nil
+	}
+	if rb := s.recordBuffer; rb != nil {
+		rb.flushAll()
+		if n := rb.pending.Load(); n > 0 {
+			return fmt.Errorf("record buffer still has %d pending record(s) after flush", n)
+		}
+	}
+	return nil
 }
 
 func (s *Server) SetConfigPath(path string) { s.configPath = path }
@@ -610,6 +635,19 @@ func (s *Server) storeDANonce(nonce []byte, exp time.Time) error {
 		return e.StoreDANonce(nonce, exp)
 	}
 	return s.getDB().StoreDANonce(nonce)
+}
+
+// renewalNonceStore returns the nonce persistence backend for renewal tokens:
+// the memory engine when enabled (authoritative), else the DB. Returns nil when
+// neither is available, so callers omit the renewal-token extension.
+func (s *Server) renewalNonceStore() ca.NonceStorer {
+	if e := s.getEngine(); e != nil {
+		return e
+	}
+	if d := s.getDB(); d != nil {
+		return d
+	}
+	return nil
 }
 
 // daTimestampSkew returns the DelegationAuthorization.timestamp freshness window
@@ -1035,6 +1073,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	path := r.URL.Path
+	// /api/... is a legacy alias for /api/v1/...; normalize the path used for
+	// public-path and route-rule matching so explicit rules cover both forms.
+	routePath := path
+	if strings.HasPrefix(routePath, "/api/") && !strings.HasPrefix(routePath, "/api/v1/") {
+		routePath = "/api/v1" + strings.TrimPrefix(routePath, "/api")
+	}
 
 	// /metrics access is config-driven, not route-file driven:
 	//   - metrics_enabled=false        → endpoint disabled (404)
@@ -1090,8 +1134,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Public protocol/static/health paths bypass auth entirely.
-	if rr := s.getRouteRules(); rr != nil && rr.IsPublic(path) {
-		s.serveByPath(w, r, path)
+	if rr := s.getRouteRules(); rr != nil && rr.IsPublic(routePath) {
+		s.serveByPath(w, r, routePath)
 		return
 	}
 
@@ -1132,7 +1176,39 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// only exists as a safety net.
 	rr := s.getRouteRules()
 	if rr != nil {
-		if rule, params := rr.MatchWithParams(r.Method, path); rule != nil {
+		if rule, params := rr.MatchWithParams(r.Method, routePath); rule != nil {
+			if rule.Permission == "__deny__" {
+				// If the path exists with another method, authenticate and
+				// return 405 without invoking the handler.
+				if alt, _ := rr.MatchPathWithParams(routePath); alt != nil {
+					if isWriteMethod(r.Method) && !isSameOrigin(r) {
+						s.apiErr(w, r, http.StatusForbidden, "api.forbidden_cors", "")
+						return
+					}
+					user, err := s.authenticate(r)
+					if err != nil || user == nil {
+						w.Header().Set("WWW-Authenticate", `Basic realm="pki"`)
+						s.apiErr(w, r, http.StatusUnauthorized, "api.unauthorized", "")
+						return
+					}
+					s.apiErr(w, r, http.StatusMethodNotAllowed, "api.method_not_allowed", "")
+					return
+				}
+				// Unregistered API route: still require authentication (no
+				// anonymous path probing) then fail closed with 404.
+				if isWriteMethod(r.Method) && !isSameOrigin(r) {
+					s.apiErr(w, r, http.StatusForbidden, "api.forbidden_cors", "")
+					return
+				}
+				user, err := s.authenticate(r)
+				if err != nil || user == nil {
+					w.Header().Set("WWW-Authenticate", `Basic realm="pki"`)
+					s.apiErr(w, r, http.StatusUnauthorized, "api.unauthorized", "")
+					return
+				}
+				s.apiErr(w, r, http.StatusNotFound, "api.not_found", "")
+				return
+			}
 			s.requireRouteAuth(rule, params, s.serveAPI)(w, r)
 			return
 		}
@@ -1147,6 +1223,42 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.NotFound(w, r)
+}
+
+// PlaintextOnly wraps a handler so that an unencrypted listener only exposes
+// protocol/health paths and never authenticated API, OAuth, management or web
+// console routes. It is used when a separate HTTPS/mTLS listener is active.
+func PlaintextOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isPlaintextSafePath(r.Method, r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"https_required","message":"this endpoint is only available over HTTPS"}`))
+	})
+}
+
+func isPlaintextSafePath(method, path string) bool {
+	if method == http.MethodPost && path == "/" {
+		return true // TSA/OCSP protocol dispatch
+	}
+	switch {
+	case path == "/healthz" || path == "/readyz":
+		return true
+	case path == "/tsa" || path == "/timestamp":
+		return true
+	case path == "/ocsp" || strings.HasPrefix(path, "/ocsp/"):
+		return true
+	case path == "/.well-known/jwks.json":
+		return true
+	case strings.HasPrefix(path, "/pki/"):
+		return true
+	case strings.HasPrefix(path, "/crl"):
+		return true
+	}
+	return false
 }
 
 // Reload refreshes runtime state (route rules, identity source) after config

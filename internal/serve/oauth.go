@@ -135,7 +135,7 @@ func (s *Server) oauthJWTBearer(w http.ResponseWriter, r *http.Request, req oaut
 		s.apiErr(w, r, http.StatusBadRequest, "oauth.invalid_request", "client_assertion with type jwt-bearer required")
 		return
 	}
-	agentPub, err := oauthPresenterKey(r)
+	agentPub, err := s.oauthPresenterKey(r)
 	if err != nil {
 		s.apiErr(w, r, http.StatusBadRequest, "oauth.invalid_request", err.Error())
 		return
@@ -168,8 +168,11 @@ func (s *Server) oauthJWTBearer(w http.ResponseWriter, r *http.Request, req oaut
 	keyHash := principalKeyHashOf(outer)
 
 	// Mint a fresh access token from the validated assertion's identity.
+	cfg := s.getConfig()
 	res, err := ca.SignJWT(&ca.SignConfig{
 		CAKey: issuer.Key, CACert: caCert, SubjectPubKey: agentPub, Validity: time.Hour,
+		PQCPolicy:            cfg.PQCPolicy,
+		PQCMigrationDeadline: cfg.PQCMigrationDeadline,
 		AIC: &ca.AICConfig{
 			AgentId:        oauthAgentIDOf(outer, dec.Actor),
 			PrincipalUid:   ca.PrincipalUid{Version: 1, Realm: principal.Realm, Identifier: principal.ID, KeyHash: keyHash},
@@ -256,6 +259,9 @@ func (s *Server) oauthExchangeX509(w http.ResponseWriter, r *http.Request, subje
 		s.apiErr(w, r, http.StatusBadRequest, "oauth.invalid_grant", err.Error())
 		return
 	}
+	cfg := s.getConfig()
+	sc.PQCPolicy = cfg.PQCPolicy
+	sc.PQCMigrationDeadline = cfg.PQCMigrationDeadline
 
 	res, err := ca.SignJWT(sc, ca.JWTSignOptions{})
 	if err != nil {
@@ -321,12 +327,12 @@ func oauthSignConfigFromCert(issuer *oauthIssuer, caCert *x509.Certificate, subj
 
 // oauthPresenterKey returns the proof-of-possession key for cnf binding:
 // the mTLS client certificate, or a verified DPoP presenter key.
-func oauthPresenterKey(r *http.Request) (crypto.PublicKey, error) {
+func (s *Server) oauthPresenterKey(r *http.Request) (crypto.PublicKey, error) {
 	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
 		return r.TLS.PeerCertificates[0].PublicKey, nil
 	}
 	if dpop := r.Header.Get("DPoP"); dpop != "" {
-		pub, err := oauthVerifyDPoP(dpop, "", r.Method, r.URL.String(), time.Now(), oauthNewMemNonceStore())
+		pub, err := oauthVerifyDPoP(dpop, "", r.Method, r.URL.String(), time.Now(), s.dpopNonceStore())
 		if err != nil {
 			return nil, fmt.Errorf("invalid DPoP proof: %w", err)
 		}

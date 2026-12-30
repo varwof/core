@@ -15,6 +15,7 @@ import (
 	"github.com/varwof/core/internal"
 	"github.com/varwof/core/internal/ca"
 	"github.com/varwof/engine/db"
+	pki "github.com/varwof/types"
 )
 
 func cmdCRLVerify(cfg *internal.Config, args []string) error {
@@ -45,7 +46,11 @@ func cmdCRLVerify(cfg *internal.Config, args []string) error {
 	if err != nil {
 		return fmt.Errorf("parse CA cert: %w", err)
 	}
-	if err := crl.CheckSignatureFrom(caCert); err != nil {
+	if caPub, pubErr := pki.CertificatePublicKey(caCert); pubErr == nil && pki.IsPQCPublicKey(caPub) {
+		if err := ca.VerifyPQCCRLSignature(crlDER, caCert); err != nil {
+			return fmt.Errorf("CRL signature INVALID: %w", err)
+		}
+	} else if err := crl.CheckSignatureFrom(caCert); err != nil {
 		return fmt.Errorf("CRL signature INVALID: %w", err)
 	}
 	pf("cli.crl_verify_ok")

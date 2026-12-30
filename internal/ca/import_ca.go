@@ -13,6 +13,9 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"strings"
+
+	pki "github.com/varwof/types"
 	"os"
 
 	"github.com/varwof/engine/db"
@@ -39,7 +42,7 @@ func isSuspectRootKey(database *db.DB, cert *x509.Certificate) bool {
 	if err != nil {
 		return false
 	}
-	certKeyBytes, err := x509.MarshalPKIXPublicKey(cert.PublicKey)
+	certKeyBytes, err := pki.SPKIDER(cert)
 	if err != nil {
 		return false
 	}
@@ -54,7 +57,7 @@ func isSuspectRootKey(database *db.DB, cert *x509.Certificate) bool {
 		if !existing.IsCA || !bytes.Equal(existing.RawIssuer, existing.RawSubject) {
 			continue
 		}
-		existingKeyBytes, err := x509.MarshalPKIXPublicKey(existing.PublicKey)
+		existingKeyBytes, err := pki.SPKIDER(existing)
 		if err != nil {
 			continue
 		}
@@ -90,8 +93,15 @@ func ImportExternalCA(database *db.DB, name string, certPEM, keyPEM []byte, pass
 		return nil, fmt.Errorf("parse private key: %w", err)
 	}
 
-	if err := verifyKeyPair(cert.PublicKey, signer); err != nil {
+	pub, err := pki.CertificatePublicKey(cert)
+	if err != nil {
+		return nil, fmt.Errorf("certificate public key: %w", err)
+	}
+	if err := verifyKeyPair(pub, signer); err != nil {
 		return nil, fmt.Errorf("key pair mismatch: %w", err)
+	}
+	if err := checkCertSizeEnvelope(certBlock.Bytes, pub, signer.Public()); err != nil {
+		return nil, err
 	}
 
 	existing, err := database.GetCAMeta(name)
@@ -120,7 +130,7 @@ func ImportExternalCA(database *db.DB, name string, certPEM, keyPEM []byte, pass
 		Subject:      cert.Subject.String(),
 		NotBefore:    cert.NotBefore,
 		NotAfter:     cert.NotAfter,
-		KeyAlgorithm: pubKeyAlgorithm(cert.PublicKey),
+		KeyAlgorithm: pubKeyAlgorithm(pub),
 		Fingerprint:  db.Fingerprint(cert.Raw),
 		KeyEncrypted: keyEnc,
 	}
@@ -133,11 +143,11 @@ func ImportExternalCA(database *db.DB, name string, certPEM, keyPEM []byte, pass
 }
 
 func verifyKeyPair(pub crypto.PublicKey, signer crypto.Signer) error {
-	pubKeyBytes, err := x509.MarshalPKIXPublicKey(pub)
+	pubKeyBytes, err := pki.MarshalPublicKeySPKI(pub)
 	if err != nil {
 		return fmt.Errorf("marshal cert public key: %w", err)
 	}
-	signerPubBytes, err := x509.MarshalPKIXPublicKey(signer.Public())
+	signerPubBytes, err := pki.MarshalPublicKeySPKI(signer.Public())
 	if err != nil {
 		return fmt.Errorf("marshal signer public key: %w", err)
 	}
@@ -148,6 +158,12 @@ func verifyKeyPair(pub crypto.PublicKey, signer crypto.Signer) error {
 }
 
 func pubKeyAlgorithm(pub any) string {
+	if name, _, err := pki.MLDSAPublicKeyInfo(pub); err == nil {
+		return strings.ToLower(name)
+	}
+	if cp, ok := pub.(*pki.CompositePublicKey); ok {
+		return cp.Alg
+	}
 	switch k := pub.(type) {
 	case *ecdsa.PublicKey:
 		return fmt.Sprintf("ecdsa-p%d", k.Curve.Params().BitSize)

@@ -8,8 +8,11 @@ package remotesigner
 import (
 	"bytes"
 	"crypto"
+	"crypto/ed25519"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -20,6 +23,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	pki "github.com/varwof/types"
 )
 
 // RemoteSigner implements crypto.Signer by delegating to a hsm-proxy endpoint.
@@ -147,7 +152,14 @@ func (s *RemoteSigner) fetchPublicKey() error {
 
 	pub, err := x509.ParsePKIXPublicKey(block.Bytes)
 	if err != nil {
-		return fmt.Errorf("parse pubkey: %w", err)
+		// ML-DSA / Composite ML-DSA public keys are not known to crypto/x509.
+		if p, e := pki.ParseMLDSAPublicKeySPKI(block.Bytes); e == nil {
+			pub = p
+		} else if cp, e2 := pki.ParseCompositeMLDSAPublicKeySPKI(block.Bytes); e2 == nil {
+			pub = cp
+		} else {
+			return fmt.Errorf("parse pubkey: %w", err)
+		}
 	}
 	s.pub = pub
 	return nil
@@ -158,16 +170,82 @@ func (s *RemoteSigner) Public() crypto.PublicKey {
 	return s.pub
 }
 
-// Sign signs the digest by delegating to the HSM proxy.
-func (s *RemoteSigner) Sign(_ io.Reader, digest []byte, _ crypto.SignerOpts) ([]byte, error) {
-	body, err := json.Marshal(map[string]string{
-		"key_alias": s.keyAlias,
-		"hash":      base64.StdEncoding.EncodeToString(digest),
-	})
+type signRequest struct {
+	KeyAlias      string `json:"key_alias"`
+	Algorithm     string `json:"algorithm,omitempty"`
+	HashAlg       string `json:"hash_alg,omitempty"`
+	Hash          string `json:"hash,omitempty"`
+	Message       string `json:"message,omitempty"`
+	Padding       string `json:"padding,omitempty"`
+	PSSSaltLength *int   `json:"pss_salt_length,omitempty"`
+}
+
+// Sign delegates signing to the HSM proxy.
+//
+// Digest-based algorithms (ECDSA/RSA PKCS#1 v1.5/RSA-PSS) send the digest in
+// "hash" plus algorithm metadata. Raw-message algorithms (Ed25519, ML-DSA,
+// Composite ML-DSA) send the full message in "message" and the algorithm name
+// in "algorithm". Existing proxies that only understand key_alias/hash remain
+// compatible with the classical digest path.
+func (s *RemoteSigner) Sign(_ io.Reader, msg []byte, opts crypto.SignerOpts) ([]byte, error) {
+	req := signRequest{KeyAlias: s.keyAlias}
+	var rawAlgOID asn1.ObjectIdentifier
+	var raw bool
+	var pssOpts *rsa.PSSOptions
+
+	switch s.pub.(type) {
+	case ed25519.PublicKey:
+		raw = true
+		req.Algorithm = "ed25519"
+	case *pki.CompositePublicKey:
+		cp := s.pub.(*pki.CompositePublicKey)
+		oid, ok := pki.CompositeMLDSAOIDFromName(cp.Alg)
+		if !ok {
+			return nil, fmt.Errorf("remote signer: unknown composite algorithm %q", cp.Alg)
+		}
+		raw = true
+		rawAlgOID = oid
+		req.Algorithm = cp.Alg
+	default:
+		if name, _, err := pki.MLDSAPublicKeyInfo(s.pub); err == nil {
+			oid, ok := pki.MLDSAOIDFromName(name)
+			if !ok {
+				return nil, fmt.Errorf("remote signer: unknown ML-DSA algorithm %q", name)
+			}
+			raw = true
+			rawAlgOID = oid
+			req.Algorithm = name
+		}
+	}
+
+	if raw {
+		req.Message = base64.StdEncoding.EncodeToString(msg)
+	} else {
+		_, isRSA := s.pub.(*rsa.PublicKey)
+		if isRSA {
+			req.Algorithm = "rsa"
+		} else {
+			req.Algorithm = "ecdsa"
+		}
+		if opts != nil {
+			if p, ok := opts.(*rsa.PSSOptions); ok {
+				pssOpts = p
+				req.Algorithm = "rsa-pss"
+				req.Padding = "pss"
+				sl := int(p.SaltLength)
+				req.PSSSaltLength = &sl
+			}
+			if h := opts.HashFunc(); h != 0 {
+				req.HashAlg = hashAlgName(h)
+			}
+		}
+		req.Hash = base64.StdEncoding.EncodeToString(msg)
+	}
+
+	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
-
 	resp, err := s.client.Post(s.endpoint+"/v1/sign", "application/json", bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("POST sign: %w", err)
@@ -185,10 +263,58 @@ func (s *RemoteSigner) Sign(_ io.Reader, digest []byte, _ crypto.SignerOpts) ([]
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return nil, fmt.Errorf("decode response: %w", err)
 	}
-
 	sig, err := base64.StdEncoding.DecodeString(result.Signature)
 	if err != nil {
 		return nil, fmt.Errorf("decode signature base64: %w", err)
 	}
+
+	// Verify signatures whose format we can safely check against the
+	// advertised public key (raw-message and PSS paths).
+	if raw {
+		switch pub := s.pub.(type) {
+		case ed25519.PublicKey:
+			if !ed25519.Verify(pub, msg, sig) {
+				return nil, fmt.Errorf("remote signer: Ed25519 signature verification failed")
+			}
+		default:
+			handled, verr := pki.VerifyPQCSignature(
+				pki.AlgorithmIdentifier{Algorithm: rawAlgOID}, msg, sig, s.pub)
+			if !handled || verr != nil {
+				return nil, fmt.Errorf("remote signer: PQC signature verification failed: %w", verr)
+			}
+		}
+	} else if pssOpts != nil {
+		pub, ok := s.pub.(*rsa.PublicKey)
+		if !ok {
+			return nil, fmt.Errorf("remote signer: PSS options for non-RSA key %T", s.pub)
+		}
+		h := pssOpts.Hash
+		if h == 0 && opts != nil {
+			h = opts.HashFunc()
+		}
+		if h == 0 {
+			return nil, fmt.Errorf("remote signer: PSS requires a hash algorithm")
+		}
+		if verr := rsa.VerifyPSS(pub, h, msg, sig, &rsa.PSSOptions{
+			SaltLength: pssOpts.SaltLength, Hash: h,
+		}); verr != nil {
+			return nil, fmt.Errorf("remote signer: RSA-PSS signature verification failed: %w", verr)
+		}
+	}
 	return sig, nil
+}
+
+func hashAlgName(h crypto.Hash) string {
+	switch h {
+	case crypto.SHA256:
+		return "sha256"
+	case crypto.SHA384:
+		return "sha384"
+	case crypto.SHA512:
+		return "sha512"
+	case crypto.SHA1:
+		return "sha1"
+	default:
+		return ""
+	}
 }

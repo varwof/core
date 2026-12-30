@@ -224,11 +224,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.cache != nil {
 		key := cacheKey(reqDER)
 		if cached, ok := h.cache.Get(key); ok {
-			auditOCSPQuery(h.config.DB, r, serialHex, "cache-hit")
-			w.Header().Set("Content-Type", "application/ocsp-response")
-			w.WriteHeader(http.StatusOK)
-			w.Write(cached)
-			return
+			if h.cacheStillValid(serialHex) {
+				auditOCSPQuery(h.config.DB, r, serialHex, "cache-hit")
+				w.Header().Set("Content-Type", "application/ocsp-response")
+				w.WriteHeader(http.StatusOK)
+				w.Write(cached)
+				return
+			}
+			// Revoked/expired (possibly via CLI or another instance) or status
+			// lookup failed: drop the stale entry and rebuild from current state.
+			h.cache.PurgeSerial(serialHex)
 		}
 	}
 
@@ -262,12 +267,38 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Write(respDER)
 }
 
+// cacheStillValid re-checks the authoritative status before serving a cached
+// "good" response. It prevents stale cache hits after out-of-band/CLI
+// revocations or in multi-instance deployments where PurgeCert is not called.
+func (h *Handler) cacheStillValid(serialHex string) bool {
+	if serialHex == "" || serialHex == "unknown" || h.config == nil {
+		return true
+	}
+	if h.config.DB == nil && h.config.Engine == nil {
+		return true
+	}
+	if h.config.CAName == "" {
+		return true
+	}
+	st, err := h.config.getCertStatus(h.config.CAName, serialHex)
+	if err != nil || st == nil {
+		return false
+	}
+	now := time.Now()
+	if st.Status == "R" || st.Status == "E" || st.RevokedAt != nil || (!st.NotAfter.IsZero() && now.After(st.NotAfter)) {
+		return false
+	}
+	return true
+}
+
 func auditOCSPQuery(database *db.DB, r *http.Request, serial, status string) {
 	if database == nil {
 		return
 	}
 	detail := fmt.Sprintf("serial=%s status=%s", serial, status)
-	database.LogAudit("ocsp", r.RemoteAddr, r.Method, "/ocsp", "ocsp_query", detail)
+	if err := database.LogAudit("ocsp", r.RemoteAddr, r.Method, "/ocsp", "ocsp_query", detail); err != nil {
+		slog.Warn("ocsp: audit log write failed", "serial", serial, "error", err)
+	}
 }
 
 type rawTBSRequest struct {
@@ -363,7 +394,7 @@ func (h *Handler) handle(reqDER []byte) ([]byte, error) {
 		if h.config.MetricsHook != nil {
 			h.config.MetricsHook(caName, "unknown")
 		}
-		return ocsp.CreateResponse(h.config.CACert, h.config.SignerCert, template, h.config.SignerKey)
+		return createOCSPResponse(h.config.CACert, h.config.SignerCert, template, h.config.SignerKey)
 	}
 
 	now := time.Now()
@@ -382,7 +413,7 @@ func (h *Handler) handle(reqDER []byte) ([]byte, error) {
 		if h.config.MetricsHook != nil {
 			h.config.MetricsHook(caName, "expired")
 		}
-		return ocsp.CreateResponse(h.config.CACert, h.config.SignerCert, template, h.config.SignerKey)
+		return createOCSPResponse(h.config.CACert, h.config.SignerCert, template, h.config.SignerKey)
 	}
 
 	template := ocsp.Response{
@@ -416,5 +447,5 @@ func (h *Handler) handle(reqDER []byte) ([]byte, error) {
 	if h.config.MetricsHook != nil {
 		h.config.MetricsHook(caName, status)
 	}
-	return ocsp.CreateResponse(h.config.CACert, h.config.SignerCert, template, h.config.SignerKey)
+	return createOCSPResponse(h.config.CACert, h.config.SignerCert, template, h.config.SignerKey)
 }

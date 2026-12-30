@@ -10,9 +10,10 @@ import (
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/asn1"
 	"fmt"
+
+	pki "github.com/varwof/types"
 )
 
 var (
@@ -51,7 +52,7 @@ type pbkdf2PRF struct {
 }
 
 func EncryptKeyPKCS8(priv crypto.Signer, password string) ([]byte, error) {
-	privDER, err := x509.MarshalPKCS8PrivateKey(priv)
+	privDER, err := pki.MarshalPrivateKeyPKCS8(priv)
 	if err != nil {
 		return nil, fmt.Errorf("marshal key: %w", err)
 	}
@@ -218,13 +219,9 @@ func DecryptKeyPKCS8(der []byte, password string) (crypto.Signer, error) {
 	padLen := int(padded[len(padded)-1])
 	privDER := padded[:len(padded)-padLen]
 
-	raw, err := x509.ParsePKCS8PrivateKey(privDER)
+	signer, err := pki.ParsePrivateKeyPKCS8(privDER)
 	if err != nil {
 		return nil, fmt.Errorf("parse private key: %w", err)
-	}
-	signer, ok := raw.(crypto.Signer)
-	if !ok {
-		return nil, fmt.Errorf("not a signer")
 	}
 	if err := CheckPublicKeyStrength(signer.Public()); err != nil {
 		return nil, fmt.Errorf("weak key: %w", err)

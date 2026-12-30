@@ -53,7 +53,7 @@ func bytesEqual(a, b []byte) bool {
 
 // x509MarshalPKCS8PrivateKey encodes a PKCS#8 private key.
 func x509MarshalPKCS8PrivateKey(key any) ([]byte, error) {
-	return x509.MarshalPKCS8PrivateKey(key)
+	return pki.MarshalPrivateKeyPKCS8(key)
 }
 
 // ---- POST /api/v1/certs — Issue Certificate ----
@@ -231,7 +231,15 @@ func (s *Server) apiIssueCert(w http.ResponseWriter, r *http.Request) {
 	}
 	keyType := req.KeyType
 	if keyType == "" {
-		keyType = cfg.Defaults.KeyType
+		effPolicy := ca.EffectivePQCPolicy(cfg.PQCPolicy, cfg.PQCMigrationDeadline, time.Now())
+		if pref := ca.PreferredKeyType(effPolicy, ""); pref != "" {
+			keyType = pref
+		} else {
+			keyType = cfg.Defaults.KeyType
+		}
+		if keyType == "" {
+			keyType = "ecdsa-p256"
+		}
 	}
 	var (
 		privKey    crypto.Signer
@@ -244,12 +252,12 @@ func (s *Server) apiIssueCert(w http.ResponseWriter, r *http.Request) {
 			s.apiErr(w, r, http.StatusBadRequest, "api.invalid_csr", "failed to decode CSR PEM")
 			return
 		}
-		csr, cerr := x509.ParseCertificateRequest(csrBlock.Bytes)
+		csr, cerr := pki.ParseCertificateRequest(csrBlock.Bytes)
 		if cerr != nil {
 			s.apiErr(w, r, http.StatusBadRequest, "api.invalid_csr", cerr.Error())
 			return
 		}
-		if cerr := csr.CheckSignature(); cerr != nil {
+		if cerr := pki.CheckCertificateRequestSignature(csr); cerr != nil {
 			s.apiErr(w, r, http.StatusBadRequest, "api.invalid_csr_signature", cerr.Error())
 			return
 		}
@@ -272,22 +280,24 @@ func (s *Server) apiIssueCert(w http.ResponseWriter, r *http.Request) {
 		validity = 365
 	}
 	sc := &ca.SignConfig{
-		DB:                  s.getDB(),
-		SkipDB:              s.addCertRecordEnabled(), // In-memory engine / buffer batch mode: issue only, no DB write
-		CAKey:               issuerKey,
-		CACert:              issuerCert,
-		CAName:              caName,
-		SubjectPubKey:       subjectPub,
-		CommonName:          req.CN,
-		SANs:                splitSANs(req.SAN),
-		KeyType:             keyType,
-		CRLBaseURL:          cfg.CRL.CRLBaseURL,
-		Validity:            time.Duration(validity) * 24 * time.Hour,
-		DefaultCountry:      cfg.Defaults.DefaultCountry,
-		DefaultOrg:          cfg.Defaults.DefaultOrg,
-		PolicyFile:          cfg.Policy,
-		RequirePolicy:       s.requirePolicy(),
-		RequireTLSServerSAN: s.requireTLSServerSAN(),
+		PQCPolicy:            s.getConfig().PQCPolicy,
+		PQCMigrationDeadline: s.getConfig().PQCMigrationDeadline,
+		DB:                   s.getDB(),
+		SkipDB:               s.addCertRecordEnabled(), // In-memory engine / buffer batch mode: issue only, no DB write
+		CAKey:                issuerKey,
+		CACert:               issuerCert,
+		CAName:               caName,
+		SubjectPubKey:        subjectPub,
+		CommonName:           req.CN,
+		SANs:                 splitSANs(req.SAN),
+		KeyType:              keyType,
+		CRLBaseURL:           cfg.CRL.CRLBaseURL,
+		Validity:             time.Duration(validity) * 24 * time.Hour,
+		DefaultCountry:       cfg.Defaults.DefaultCountry,
+		DefaultOrg:           cfg.Defaults.DefaultOrg,
+		PolicyFile:           cfg.Policy,
+		RequirePolicy:        s.requirePolicy(),
+		RequireTLSServerSAN:  s.requireTLSServerSAN(),
 	}
 	sc.Profile = effProfile
 	if req.CAScope != "" {
@@ -566,8 +576,9 @@ func (s *Server) apiIssueCert(w http.ResponseWriter, r *http.Request) {
 			s.apiErr(w, r, http.StatusForbidden, "api.delegation_signature_invalid", err.Error())
 			return
 		}
-		agentSPKI, _ := x509.MarshalPKIXPublicKey(sc.SubjectPubKey)
-		if err := ca.VerifyDelegationAuthorization(userCert, sc.AIC, agentSPKI); err != nil {
+		agentSPKI, _ := pki.MarshalPublicKeySPKI(sc.SubjectPubKey)
+		if err := ca.VerifyDelegationAuthorizationWithPolicy(userCert, sc.AIC, agentSPKI,
+			ca.EffectivePQCPolicy(s.getConfig().PQCPolicy, s.getConfig().PQCMigrationDeadline, time.Now())); err != nil {
 			s.apiErr(w, r, http.StatusForbidden, "api.delegation_signature_invalid", err.Error())
 			return
 		}
@@ -722,7 +733,22 @@ func (s *Server) apiIssueCert(w http.ResponseWriter, r *http.Request) {
 		s.apiErr(w, r, http.StatusInternalServerError, "api.persist_failed", err.Error())
 		return
 	}
-	detail := fmt.Sprintf("ca=%s profile=%s serial=%s cn=%q", caName, effProfile, result.SerialHex, result.Cert.Subject.CommonName)
+	detail := fmt.Sprintf("ca=%s profile=%s serial=%s cn=%q key_algo=%s sig_algo=%s",
+		caName, effProfile, result.SerialHex, result.Cert.Subject.CommonName,
+		result.Record.KeyAlgo, result.Record.SigAlgo)
+	policy := ""
+	if cfg := s.getConfig(); cfg != nil {
+		policy = cfg.PQCPolicy
+		if policy != "" {
+			detail += " pqc_policy=" + policy
+		}
+	}
+	if aic, _ := ca.ParseAIC(result.Cert); aic != nil {
+		if meta, merr := aic.AICMetadataJSON(policy); merr == nil {
+			detail += " aic_meta=" + meta
+		}
+	}
+	s.persistAICExtension(caName, result.SerialHex, result.Cert, policy)
 	if req.CapabilityClaimsDigest != "" {
 		detail += fmt.Sprintf(" claims=sha256:%s", req.CapabilityClaimsDigest)
 	}
@@ -1022,9 +1048,11 @@ func (s *Server) apiRenewCert(w http.ResponseWriter, r *http.Request, caName, se
 		return
 	}
 	var oldCN string
+	var oldCertDER []byte
 	for _, rec := range records {
 		if rec.SerialNumber == serial {
 			oldCN = rec.CommonName
+			oldCertDER = rec.CertDER
 			break
 		}
 	}
@@ -1037,22 +1065,37 @@ func (s *Server) apiRenewCert(w http.ResponseWriter, r *http.Request, caName, se
 		s.apiErr(w, r, http.StatusInternalServerError, "api.key_gen_failed", err.Error())
 		return
 	}
+	// Mint, persist and consume a one-time renewal authorization binding the
+	// renewed certificate's serial to the new key, then embed it as rotation
+	// provenance. Omitted when the source DER is unavailable or no nonce store
+	// is configured.
+	var renewalToken *ca.RenewalTokenExt
+	if oldCert, perr := x509.ParseCertificate(oldCertDER); perr == nil {
+		renewalToken, err = ca.NewRenewalAuthorization(s.renewalNonceStore(), oldCert, privKey.Public())
+		if err != nil {
+			s.apiErr(w, r, http.StatusInternalServerError, "api.renewal_token_failed", err.Error())
+			return
+		}
+	}
 	sc := &ca.SignConfig{
-		DB:                  s.getDB(),
-		SkipDB:              s.addCertRecordEnabled(), // In-memory engine / buffer batch mode: issue only, no DB write
-		CAKey:               issuerKey,
-		CACert:              issuerCert,
-		CAName:              caName,
-		SubjectPubKey:       privKey.Public(),
-		CommonName:          oldCN,
-		Profile:             ca.ProfileTLSServer,
-		CRLBaseURL:          cfg.CRL.CRLBaseURL,
-		Validity:            365 * 24 * time.Hour,
-		DefaultCountry:      cfg.Defaults.DefaultCountry,
-		DefaultOrg:          cfg.Defaults.DefaultOrg,
-		PolicyFile:          cfg.Policy,
-		RequirePolicy:       s.requirePolicy(),
-		RequireTLSServerSAN: s.requireTLSServerSAN(),
+		PQCPolicy:            s.getConfig().PQCPolicy,
+		PQCMigrationDeadline: s.getConfig().PQCMigrationDeadline,
+		DB:                   s.getDB(),
+		SkipDB:               s.addCertRecordEnabled(), // In-memory engine / buffer batch mode: issue only, no DB write
+		CAKey:                issuerKey,
+		CACert:               issuerCert,
+		CAName:               caName,
+		SubjectPubKey:        privKey.Public(),
+		CommonName:           oldCN,
+		Profile:              ca.ProfileTLSServer,
+		CRLBaseURL:           cfg.CRL.CRLBaseURL,
+		Validity:             365 * 24 * time.Hour,
+		DefaultCountry:       cfg.Defaults.DefaultCountry,
+		DefaultOrg:           cfg.Defaults.DefaultOrg,
+		PolicyFile:           cfg.Policy,
+		RequirePolicy:        s.requirePolicy(),
+		RequireTLSServerSAN:  s.requireTLSServerSAN(),
+		RenewalToken:         renewalToken,
 	}
 	result, err := ca.Sign(sc)
 	if err != nil {
@@ -1063,6 +1106,11 @@ func (s *Server) apiRenewCert(w http.ResponseWriter, r *http.Request, caName, se
 		s.apiErr(w, r, http.StatusServiceUnavailable, "api.too_many_requests", err.Error())
 		return
 	}
+	renewPolicy := ""
+	if cfg := s.getConfig(); cfg != nil {
+		renewPolicy = cfg.PQCPolicy
+	}
+	s.persistAICExtension(caName, result.SerialHex, result.Cert, renewPolicy)
 	keyPEM, err := ca.KeyToPEM(privKey)
 	if err != nil {
 		s.apiErr(w, r, http.StatusInternalServerError, "api.key_pem_failed", err.Error())
@@ -1631,12 +1679,12 @@ func (s *Server) apiIssueAIC(w http.ResponseWriter, r *http.Request) {
 			s.apiErr(w, r, http.StatusBadRequest, "api.invalid_csr", "failed to decode CSR PEM")
 			return
 		}
-		csr, err := x509.ParseCertificateRequest(csrBlock.Bytes)
+		csr, err := pki.ParseCertificateRequest(csrBlock.Bytes)
 		if err != nil {
 			s.apiErr(w, r, http.StatusBadRequest, "api.invalid_csr", err.Error())
 			return
 		}
-		if err := csr.CheckSignature(); err != nil {
+		if err := pki.CheckCertificateRequestSignature(csr); err != nil {
 			s.apiErr(w, r, http.StatusBadRequest, "api.invalid_csr_signature", err.Error())
 			return
 		}
@@ -1651,7 +1699,11 @@ func (s *Server) apiIssueAIC(w http.ResponseWriter, r *http.Request) {
 		// Server-side key generation (convenience mode, suitable for web and other applications)
 		keyType := req.KeyType
 		if keyType == "" {
-			keyType = "ecdsa-p256"
+			cfg := s.getConfig()
+			keyType = ca.PreferredKeyType(ca.EffectivePQCPolicy(cfg.PQCPolicy, cfg.PQCMigrationDeadline, time.Now()), "")
+			if keyType == "" {
+				keyType = "ecdsa-p256"
+			}
 		}
 		privKey, err := ca.GenerateKey(keyType)
 		if err != nil {
@@ -1697,6 +1749,8 @@ func (s *Server) apiIssueAIC(w http.ResponseWriter, r *http.Request) {
 
 	// 13. Construct SignConfig
 	sc := &ca.SignConfig{
+		PQCPolicy:             s.getConfig().PQCPolicy,
+		PQCMigrationDeadline:  s.getConfig().PQCMigrationDeadline,
 		DB:                    s.getDB(),
 		CAKey:                 issuerKey,
 		CACert:                issuerCert,
@@ -1732,7 +1786,12 @@ func (s *Server) apiIssueAIC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 15. Encode response
+	// 15. Persist structured AIC metadata (best-effort) and encode response.
+	policy := ""
+	if cfg := s.getConfig(); cfg != nil {
+		policy = cfg.PQCPolicy
+	}
+	s.persistAICExtension(caName, result.SerialHex, result.Cert, policy)
 	certPEM := pemEncode("CERTIFICATE", result.CertDER)
 
 	resp := map[string]string{
@@ -2001,6 +2060,10 @@ func (s *Server) apiReSignCert(w http.ResponseWriter, r *http.Request, caName, s
 	}
 
 	sc := &ca.SignConfig{
+
+		PQCPolicy: s.getConfig().PQCPolicy,
+
+		PQCMigrationDeadline:  s.getConfig().PQCMigrationDeadline,
 		DB:                    s.getDB(),
 		SkipDB:                s.addCertRecordEnabled(), // In-memory engine / buffer batch mode: issue only, no DB write
 		CAKey:                 issuerKey,
@@ -2036,6 +2099,11 @@ func (s *Server) apiReSignCert(w http.ResponseWriter, r *http.Request, caName, s
 		s.apiErr(w, r, http.StatusServiceUnavailable, "api.too_many_requests", err.Error())
 		return
 	}
+	reissuePolicy := ""
+	if cfg := s.getConfig(); cfg != nil {
+		reissuePolicy = cfg.PQCPolicy
+	}
+	s.persistAICExtension(targetCA, result.SerialHex, result.Cert, reissuePolicy)
 
 	apiOK(w, issueResp{
 		SerialNumber: result.SerialHex,

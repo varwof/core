@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
-	"github.com/varwof/pkcs7"
+	"github.com/varwof/core/internal/pqcms"
+	pki "github.com/varwof/types"
 )
 
 // ParseCertPEM parses the first certificate from PEM bytes.
@@ -31,6 +33,9 @@ func ParseCertPEM(data []byte) (*x509.Certificate, error) {
 type PolicySignatureOptions struct {
 	// Roots is the trusted CA chain (Issuing CA + Root CA) used to verify the signer certificate.
 	Roots *x509.CertPool
+	// RootCerts is the certificate slice form of Roots, required for PQC chain
+	// verification because x509.CertPool cannot be iterated.
+	RootCerts []*x509.Certificate
 	// RequireAdminOU forces the signer certificate OU to contain the admin role when true.
 	RequireAdminOU bool
 }
@@ -53,7 +58,7 @@ func SignerHasAdminOU(cert *x509.Certificate) bool {
 // VerifySignedPolicy verifies a PKCS#7 detached signature (policyData is the raw policy bytes).
 // On success it returns the signer certificate for further caller checks (OU/status).
 func VerifySignedPolicy(sigDER, policyData []byte, opts *PolicySignatureOptions) (*x509.Certificate, error) {
-	cert, err := pkcs7.VerifyDetached(sigDER, policyData)
+	cert, err := pqcms.VerifyDetached(sigDER, policyData)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +71,11 @@ func VerifySignedPolicy(sigDER, policyData []byte, opts *PolicySignatureOptions)
 		if opts.Roots == nil {
 			return nil, fmt.Errorf("policy signer trust roots not configured — refusing to verify (fail-closed)")
 		}
-		if _, err := cert.Verify(x509.VerifyOptions{
+		if len(opts.RootCerts) > 0 {
+			if _, err := pki.VerifyCertificateChain(cert, nil, opts.RootCerts, []x509.ExtKeyUsage{x509.ExtKeyUsageAny}, time.Now()); err != nil {
+				return nil, fmt.Errorf("policy signer cert chain not trusted: %w", err)
+			}
+		} else if _, err := cert.Verify(x509.VerifyOptions{
 			Roots:     opts.Roots,
 			KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
 		}); err != nil {

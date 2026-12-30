@@ -132,7 +132,7 @@ func marshalPKIXPublicKey(pub crypto.PublicKey) ([]byte, error) {
 	if isSM2PublicKey(pub) {
 		return gmx509.MarshalPKIXPublicKey(pub)
 	}
-	return x509.MarshalPKIXPublicKey(pub)
+	return pki.MarshalPublicKeySPKI(pub)
 }
 
 // checkSM2PublicKeyStrength validates an SM2 public key's strength. Called from

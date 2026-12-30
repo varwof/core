@@ -10,6 +10,8 @@ import (
 	"encoding/pem"
 	"flag"
 	"fmt"
+
+	pki "github.com/varwof/types"
 	"os"
 	"strings"
 	"time"
@@ -61,7 +63,15 @@ func cmdIssue(cfg *internal.Config, args []string) error {
 
 	keyTypeName := *keyType
 	if keyTypeName == "" {
-		keyTypeName = cfg.Defaults.KeyType
+		effPolicy := ca.EffectivePQCPolicy(cfg.PQCPolicy, cfg.PQCMigrationDeadline, time.Now())
+		if pref := ca.PreferredKeyType(effPolicy, ""); pref != "" {
+			keyTypeName = pref
+		} else {
+			keyTypeName = cfg.Defaults.KeyType
+		}
+		if keyTypeName == "" {
+			keyTypeName = "ecdsa-p256"
+		}
 	}
 
 	profileName := *profile
@@ -131,6 +141,8 @@ func cmdIssue(cfg *internal.Config, args []string) error {
 		subjectPubKey = privKey.Public()
 	}
 	signCfg := &ca.SignConfig{
+		PQCPolicy:             cfg.PQCPolicy,
+		PQCMigrationDeadline:  cfg.PQCMigrationDeadline,
 		DB:                    database,
 		CAKey:                 issuerKey,
 		CACert:                issuerCert,
@@ -207,7 +219,7 @@ func cmdIssue(cfg *internal.Config, args []string) error {
 				return fmt.Errorf("encrypt key: %w", err)
 			}
 		} else {
-			keyDER, err := x509.MarshalPKCS8PrivateKey(privKey)
+			keyDER, err := pki.MarshalPrivateKeyPKCS8(privKey)
 			if err != nil {
 				return fmt.Errorf("marshal key: %w", err)
 			}
@@ -236,7 +248,7 @@ func parseCSRFile(path string) (*x509.CertificateRequest, error) {
 	if block.Type != "CERTIFICATE REQUEST" && block.Type != "NEW CERTIFICATE REQUEST" {
 		return nil, fmt.Errorf("unexpected PEM block type %q (want CERTIFICATE REQUEST)", block.Type)
 	}
-	csr, err := x509.ParseCertificateRequest(block.Bytes)
+	csr, err := pki.ParseCertificateRequest(block.Bytes)
 	if err != nil {
 		return nil, fmt.Errorf("parse csr: %w", err)
 	}

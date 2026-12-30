@@ -5,9 +5,10 @@ package ca
 
 import (
 	"crypto"
-	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+
+	pki "github.com/varwof/types"
 )
 
 // EncryptPrivateKeyPEM encrypts a private key with a password using
@@ -38,14 +39,11 @@ func DecryptPrivateKeyPEM(pemData []byte, password string) (crypto.Signer, error
 		case "ENCRYPTED PRIVATE KEY":
 			return DecryptKeyPKCS8(block.Bytes, password)
 		case "PRIVATE KEY":
-			raw, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+			s, err := pki.ParsePrivateKeyPKCS8(block.Bytes)
 			if err != nil {
 				return nil, fmt.Errorf("parse private key: %w", err)
 			}
-			if s, ok := raw.(crypto.Signer); ok {
-				return s, nil
-			}
-			return nil, fmt.Errorf("key is not a signer")
+			return s, nil
 		}
 		pemData = rest
 	}

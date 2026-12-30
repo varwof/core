@@ -35,7 +35,7 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.loginThrottled(req.Username) {
 		detail, _ := json.Marshal(map[string]any{"username": req.Username})
-		_ = s.getDB().LogAudit(req.Username, r.RemoteAddr, r.Method, r.URL.Path,
+		logAuditDB(s.getDB(), req.Username, r.RemoteAddr, r.Method, r.URL.Path,
 			"login_failed_throttled", string(detail))
 		s.apiErr(w, r, http.StatusTooManyRequests, "api.account_locked", "")
 		return
@@ -44,7 +44,7 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil || user == nil {
 		detail, _ := json.Marshal(map[string]any{"username": req.Username})
-		_ = s.getDB().LogAudit(req.Username, r.RemoteAddr, r.Method, r.URL.Path,
+		logAuditDB(s.getDB(), req.Username, r.RemoteAddr, r.Method, r.URL.Path,
 			"login_failed_user_not_found", string(detail))
 		s.apiErr(w, r, http.StatusUnauthorized, "api.login_failed", "")
 		return
@@ -52,7 +52,7 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	// M15 fix: reject disabled accounts immediately — no token issued.
 	if !user.Enabled {
 		detail, _ := json.Marshal(map[string]any{"username": req.Username})
-		_ = s.getDB().LogAudit(req.Username, r.RemoteAddr, r.Method, r.URL.Path,
+		logAuditDB(s.getDB(), req.Username, r.RemoteAddr, r.Method, r.URL.Path,
 			"login_failed_account_disabled", string(detail))
 		s.apiErr(w, r, http.StatusForbidden, "api.account_disabled", "account is disabled")
 		return
@@ -60,7 +60,7 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	if user.PasswordHash != db.HashPassword(req.Password, user.Salt) {
 		s.recordLoginFailure(req.Username)
 		detail, _ := json.Marshal(map[string]any{"username": req.Username})
-		_ = s.getDB().LogAudit(req.Username, r.RemoteAddr, r.Method, r.URL.Path,
+		logAuditDB(s.getDB(), req.Username, r.RemoteAddr, r.Method, r.URL.Path,
 			"login_failed_bad_password", string(detail))
 		s.apiErr(w, r, http.StatusUnauthorized, "api.login_failed", "invalid credentials")
 		return
@@ -282,7 +282,7 @@ func (s *Server) apiUserOperatorCert(w http.ResponseWriter, r *http.Request, idS
 			username = u.Username
 		}
 		detail, _ := json.Marshal(map[string]any{"user_id": id, "scope": scopes})
-		_ = s.getDB().LogAudit(username, r.RemoteAddr, r.Method, r.URL.Path,
+		logAuditDB(s.getDB(), username, r.RemoteAddr, r.Method, r.URL.Path,
 			"operator_cert_bind", string(detail))
 		apiOK(w, map[string]any{"status": "bound", "scope": scopes})
 	case http.MethodDelete:
@@ -295,7 +295,7 @@ func (s *Server) apiUserOperatorCert(w http.ResponseWriter, r *http.Request, idS
 			username = u.Username
 		}
 		detail, _ := json.Marshal(map[string]any{"user_id": id})
-		_ = s.getDB().LogAudit(username, r.RemoteAddr, r.Method, r.URL.Path,
+		logAuditDB(s.getDB(), username, r.RemoteAddr, r.Method, r.URL.Path,
 			"operator_cert_unbind", string(detail))
 		apiOK(w, map[string]string{"status": "unbound"})
 	default:

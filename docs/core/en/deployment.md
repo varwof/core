@@ -18,7 +18,7 @@
 # 1. Install the binary
 cp varwof /usr/local/bin/varwof
 cp deploy/init.sh /usr/local/bin/pki-init
-cp deploy/pki-backup.sh /usr/local/bin/pki-backup
+cp deploy/varwof-core-backup.sh /usr/local/bin/varwof-core-backup
 
 # 2. Configure
 mkdir -p /etc/varwof/core
@@ -26,9 +26,9 @@ cp core.json /etc/varwof/core/core.json
 # Edit /etc/varwof/core/core.json
 
 # 3. Install the service
-cp deploy/pki.service /etc/systemd/system/pki.service
+cp deploy/varwof-core.service /etc/systemd/system/varwof-core.service
 systemctl daemon-reload
-systemctl enable --now pki
+systemctl enable --now varwof-core
 
 # 4. Verify
 curl http://localhost:8443/healthz
@@ -77,7 +77,7 @@ See [PKI Hierarchy](https://github.com/varwof/dev-docs/blob/main/core/en/pki-hie
 
 ```json
 {
-  "db": "/var/lib/pki/pki.db"
+  "db": "/etc/varwof/core/pki.db"
 }
 ```
 
@@ -221,14 +221,14 @@ Configure `core.json` to listen on HTTP for intranet only:
 ### systemd Timer (Recommended)
 
 ```bash
-cp deploy/pki-backup.service /etc/systemd/system/pki-backup.service
-cp deploy/pki-backup.timer /etc/systemd/system/pki-backup.timer
+cp deploy/varwof-core-backup.service /etc/systemd/system/varwof-core-backup.service
+cp deploy/varwof-core-backup.timer /etc/systemd/system/varwof-core-backup.timer
 systemctl daemon-reload
-systemctl enable --now pki-backup.timer
+systemctl enable --now varwof-core-backup.timer
 ```
 
 - Automatic daily backup
-- Backup path: `/var/lib/pki/backups/pki-YYYYMMDD-HHMMSS.db`
+- Backup path: `/var/lib/varwof/backups/pki-YYYYMMDD-HHMMSS.db`
 - Retained for 90 days
 - Uses `VACUUM INTO` (online, no downtime)
 
@@ -242,7 +242,7 @@ varwof db backup --output /backup/pki-$(date +%Y%m%d).db
 
 ```bash
 systemctl stop pki
-cp /backup/pki-20260101.db /var/lib/pki/pki.db
+cp /backup/pki-20260101.db /etc/varwof/core/pki.db
 systemctl start pki
 ```
 

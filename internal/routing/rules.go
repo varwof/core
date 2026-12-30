@@ -198,6 +198,24 @@ func (rr *RouteRules) MatchWithParams(method, path string) (*RouteRule, map[stri
 	return nil, nil
 }
 
+// MatchPathWithParams matches a path regardless of HTTP method, skipping
+// deny-only fallback rules. It is used to route a known path sent with an
+// unsupported method to its handler (which can return 405) while still
+// enforcing that path's permission.
+func (rr *RouteRules) MatchPathWithParams(path string) (*RouteRule, map[string]string) {
+	rr.mu.RLock()
+	defer rr.mu.RUnlock()
+	for _, cr := range rr.compiled {
+		if cr.rule.Permission == "__deny__" {
+			continue
+		}
+		if ok, params := cr.pattern.Match(path); ok {
+			return cr.rule, params
+		}
+	}
+	return nil, nil
+}
+
 // AllRules returns a copy of the raw rules (for introspection/management API).
 func (rr *RouteRules) AllRules() []RouteRule {
 	rr.mu.RLock()

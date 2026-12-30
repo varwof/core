@@ -8,6 +8,8 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"fmt"
+
+	pki "github.com/varwof/types"
 	"time"
 
 	"github.com/varwof/engine/db"
@@ -45,14 +47,23 @@ func CrossSign(d *db.DB, issuerCert *x509.Certificate, issuerKey crypto.Signer, 
 			applyNameConstraints(tmpl, nc)
 		}
 
-		caPubBytes, err := x509.MarshalPKIXPublicKey(issuerCert.PublicKey)
+		caPubBytes, err := pki.SPKIDER(issuerCert)
 		if err == nil {
 			tmpl.AuthorityKeyId = sha256hash(caPubBytes)[:20]
 		}
 
-		certDER, err := x509.CreateCertificate(rand.Reader, tmpl, issuerCert, targetCert.PublicKey, issuerKey)
+		targetPub := targetCert.PublicKey
+		if targetPub == nil {
+			if pub, perr := pki.CertificatePublicKey(targetCert); perr == nil {
+				targetPub = pub
+			}
+		}
+		certDER, err := pki.CreateCertificate(rand.Reader, tmpl, issuerCert, targetPub, issuerKey)
 		if err != nil {
 			return nil, fmt.Errorf("create cross certificate: %w", err)
+		}
+		if err := checkCertSizeEnvelope(certDER, targetPub, issuerKey.Public()); err != nil {
+			return nil, err
 		}
 
 		cert, err := x509.ParseCertificate(certDER)

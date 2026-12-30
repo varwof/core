@@ -97,7 +97,7 @@ func signDA(t *testing.T, key crypto.Signer, aic *AICConfig, autoOID asn1.Object
 			sig, err = rsa.SignPSS(rand.Reader, k, crypto.SHA256, digest[:], nil)
 		}
 	case ed25519.PrivateKey:
-		sig = ed25519.Sign(k, digest[:])
+		sig = ed25519.Sign(k, tbs)
 	}
 	if err != nil {
 		t.Fatalf("sign: %v", err)

@@ -10,7 +10,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	"github.com/varwof/pkcs7"
+	"github.com/varwof/core/internal/pqcms"
 )
 
 func randomSerial() int64 {
@@ -59,9 +59,9 @@ func SignRequest(reqDER []byte, cfg *TSAConfig) ([]byte, error) {
 
 	var sdDER []byte
 	if req.CertReq {
-		sdDER, err = pkcs7.BuildSignedData(OIDTSTInfo, tstInfoDER, cfg.SignerCert, cfg.SignerKey, chain)
+		sdDER, err = pqcms.BuildSignedData(OIDTSTInfo, tstInfoDER, cfg.SignerCert, cfg.SignerKey, chain)
 	} else {
-		sdDER, err = pkcs7.BuildSignedDataWithoutCertificates(OIDTSTInfo, tstInfoDER, cfg.SignerCert, cfg.SignerKey, chain)
+		sdDER, err = pqcms.BuildSignedDataWithoutCertificates(OIDTSTInfo, tstInfoDER, cfg.SignerCert, cfg.SignerKey, chain)
 	}
 	if err != nil {
 		return BuildErrorResponse(2, fmt.Sprintf("sign: %v", err))

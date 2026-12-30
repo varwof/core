@@ -24,6 +24,7 @@ import (
 
 	"github.com/varwof/core/internal/i18n"
 	"github.com/varwof/engine/db"
+	pki "github.com/varwof/types"
 )
 
 type statusRecorder struct {
@@ -208,11 +209,9 @@ func checkCertFile(path string) (*x509.Certificate, error) {
 	return x509.ParseCertificate(block.Bytes)
 }
 
-// checkKeyFile verifies a PEM private key (RSA/EC/PKCS8) can be parsed. It does
-// not require the matching key password since the server loads these keys at
-// startup; for password-protected keys the parse error is reported so the
-// health endpoint surfaces key-loading regressions that a cert-only check
-// would miss.
+// checkKeyFile verifies a PEM private key (RSA/EC/PKCS8, including PQC and
+// encrypted PKCS#8) is structurally loadable. It does not require the matching
+// key password since the server loads and decrypts keys at startup.
 func checkKeyFile(path string) (interface{}, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -222,6 +221,27 @@ func checkKeyFile(path string) (interface{}, error) {
 	if block == nil {
 		return nil, fmt.Errorf("not a valid PEM key")
 	}
+	switch block.Type {
+	case "ENCRYPTED PRIVATE KEY":
+		// Structural check only; decryption requires the configured password.
+		return block, nil
+	case "PRIVATE KEY":
+		if key, err := pki.ParsePrivateKeyPKCS8(block.Bytes); err == nil {
+			return key, nil
+		}
+		if key, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
+			return key, nil
+		}
+	case "EC PRIVATE KEY":
+		if key, err := x509.ParseECPrivateKey(block.Bytes); err == nil {
+			return key, nil
+		}
+	case "RSA PRIVATE KEY":
+		if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+			return key, nil
+		}
+	}
+	// Fall back to trying all parsers in case the PEM label is non-standard.
 	if key, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
 		return key, nil
 	}

@@ -4,11 +4,12 @@
 package serve
 
 import (
-	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
+
+	pki "github.com/varwof/types"
 	"net/http"
 	"os"
 	"strings"
@@ -88,14 +89,14 @@ func (s *Server) apiCSRSign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	csr, err := x509.ParseCertificateRequest(block.Bytes)
+	csr, err := pki.ParseCertificateRequest(block.Bytes)
 	if err != nil {
 		s.apiErr(w, r, http.StatusBadRequest, "api.invalid_csr", err.Error())
 		return
 	}
 	// RFC 2986: reject CSRs whose self-signature does not verify — the requester
 	// must prove control of the private key corresponding to the CSR public key.
-	if err := csr.CheckSignature(); err != nil {
+	if err := pki.CheckCertificateRequestSignature(csr); err != nil {
 		s.apiErr(w, r, http.StatusBadRequest, "api.invalid_csr_signature", err.Error())
 		return
 	}
@@ -131,6 +132,10 @@ func (s *Server) apiCSRSign(w http.ResponseWriter, r *http.Request) {
 	}
 
 	signCfg := &ca.SignConfig{
+
+		PQCPolicy: cfg.PQCPolicy,
+
+		PQCMigrationDeadline:  cfg.PQCMigrationDeadline,
 		DB:                    s.getDB(),
 		SkipDB:                s.addCertRecordEnabled(), // Memory engine/buffered batch persistence: sign only, no DB write
 		CAKey:                 issuerKey,
@@ -189,8 +194,17 @@ func (s *Server) apiCSRSign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.auditLog(r, "csr_sign",
-		fmt.Sprintf("ca=%s profile=%s serial=%s cn=%q", caName, profileName, result.SerialHex, cn))
+	csrDetail := fmt.Sprintf("ca=%s profile=%s serial=%s cn=%q key_algo=%s sig_algo=%s",
+		caName, profileName, result.SerialHex, cn, result.Record.KeyAlgo, result.Record.SigAlgo)
+	csrPolicy := ""
+	if cfg := s.getConfig(); cfg != nil {
+		csrPolicy = cfg.PQCPolicy
+		if csrPolicy != "" {
+			csrDetail += " pqc_policy=" + csrPolicy
+		}
+	}
+	s.persistAICExtension(caName, result.SerialHex, result.Cert, csrPolicy)
+	s.auditLog(r, "csr_sign", csrDetail)
 
 	certPEM := string(ca.CertToPEM(result.CertDER))
 

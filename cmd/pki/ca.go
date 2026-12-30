@@ -15,6 +15,8 @@ import (
 
 	"github.com/varwof/core/internal"
 	"github.com/varwof/core/internal/ca"
+
+	pki "github.com/varwof/types"
 )
 
 func cmdCAOfflineSign(cfg *internal.Config, args []string) error {
@@ -201,7 +203,7 @@ func cmdCAEncryptKey(cfg *internal.Config, args []string) error {
 }
 
 func pwdAsPKCS8(key interface{}) []byte {
-	der, err := x509.MarshalPKCS8PrivateKey(key)
+	der, err := pki.MarshalPrivateKeyPKCS8(key)
 	if err != nil {
 		return nil
 	}

@@ -73,6 +73,10 @@ func cmdReSign(cfg *internal.Config, args []string) error {
 	}
 
 	sc := &ca.SignConfig{
+
+		PQCPolicy: cfg.PQCPolicy,
+
+		PQCMigrationDeadline:  cfg.PQCMigrationDeadline,
 		DB:                    database,
 		CAKey:                 issuerKey,
 		CACert:                issuerCert,

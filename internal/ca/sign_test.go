@@ -113,6 +113,118 @@ func TestSignTLSServer(t *testing.T) {
 	}
 }
 
+// TestSign_EmbedsRenewalToken verifies that a SignConfig.RenewalToken is
+// embedded as a non-critical OIDRenewalToken extension and round-trips.
+func TestSign_EmbedsRenewalToken(t *testing.T) {
+	caCert, caKey := newTestCA(t)
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldSerial := big.NewInt(0x1122334455).Bytes()
+	newHash := SPKIHash(leafKey.Public())
+	token, err := BuildRenewalToken(oldSerial, PrincipalUid{Version: 1, Realm: "pki", Identifier: "old.example.com"}, newHash, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sc := &SignConfig{
+		DB:            newTestDB(t),
+		CAKey:         caKey,
+		CACert:        caCert,
+		Profile:       ProfileTLSServer,
+		CommonName:    "renew.example.com",
+		SANs:          []string{"DNS:renew.example.com"},
+		Validity:      24 * time.Hour,
+		SubjectPubKey: leafKey.Public(),
+		RenewalToken:  token,
+	}
+	result, err := Sign(sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var ext *pkix.Extension
+	for i := range result.Cert.Extensions {
+		if result.Cert.Extensions[i].Id.Equal(OIDRenewalToken) {
+			ext = &result.Cert.Extensions[i]
+		}
+	}
+	if ext == nil {
+		t.Fatal("renewal token extension not embedded")
+	}
+	if ext.Critical {
+		t.Fatal("renewal token extension must be non-critical")
+	}
+	parsed, err := ParseRenewalToken(ext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(parsed.OldCertSerial, oldSerial) {
+		t.Fatalf("oldCertSerial mismatch: %x != %x", parsed.OldCertSerial, oldSerial)
+	}
+	if !bytes.Equal(parsed.NewKeyHash, newHash) {
+		t.Fatalf("newKeyHash mismatch: %x != %x", parsed.NewKeyHash, newHash)
+	}
+}
+
+// TestNewRenewalAuthorization_ConsumesNonce verifies the renewal path helper
+// persists then consumes the nonce exactly once and returns an embeddable token.
+func TestNewRenewalAuthorization_ConsumesNonce(t *testing.T) {
+	// A source certificate to renew.
+	srcKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(0x4242),
+		Subject:               pkix.Name{CommonName: "src.example.com"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		BasicConstraintsValid: true,
+	}
+	srcDER, err := x509.CreateCertificate(rand.Reader, srcTmpl, srcTmpl, &srcKey.PublicKey, srcKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcCert, err := x509.ParseCertificate(srcDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	newKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// nil store: no persistence, no token.
+	if tok, err := NewRenewalAuthorization(nil, srcCert, newKey.Public()); err != nil || tok != nil {
+		t.Fatalf("nil store: tok=%v err=%v, want (nil,nil)", tok, err)
+	}
+
+	store := newMockNonceStore()
+	tok, err := NewRenewalAuthorization(store, srcCert, newKey.Public())
+	if err != nil {
+		t.Fatalf("NewRenewalAuthorization: %v", err)
+	}
+	if tok == nil {
+		t.Fatal("expected a token")
+	}
+	if !bytes.Equal(tok.NewKeyHash, SPKIHash(newKey.Public())) {
+		t.Fatal("token does not bind the new key")
+	}
+	if !bytes.Equal(tok.OldCertSerial, srcCert.SerialNumber.Bytes()) {
+		t.Fatal("token does not bind the old serial")
+	}
+
+	store.mu.Lock()
+	calls := append([]string(nil), store.calls...)
+	store.mu.Unlock()
+	if len(calls) != 2 || calls[0][:6] != "store:" || calls[1][:8] != "consume:" {
+		t.Fatalf("expected store then consume, got %v", calls)
+	}
+}
+
 // TestSignRequireTLSServerSAN verifies F11.1: when RequireTLSServerSAN is set,
 // a TLS-server certificate with no subjectAltName is rejected (RFC 6125);
 // otherwise it warn-and-continues (backward compatible). A SAN-bearing cert

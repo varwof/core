@@ -12,6 +12,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+
+	pki "github.com/varwof/types"
 	"log/slog"
 	"strings"
 	"time"
@@ -30,16 +32,18 @@ var (
 
 // SubCAConfig holds configuration for creating a new sub-CA.
 type SubCAConfig struct {
-	Name             string        // Unique name for the sub-CA
-	ParentCA         string        // Parent CA name (issuing CA)
-	KeyType          string        // Key type (ecdsa-p256, ecdsa-p384, rsa-2048, etc.)
-	Validity         time.Duration // Certificate validity period
-	MaxPathLen       int           // Path length constraint (0 for end-entity only)
-	KeyUsage         []string      // Key usage extensions
-	Protocol         string        // Protocol identifier (scep, cmp, acme, est)
-	PermittedDomains []string      // Name constraints: permitted domains
-	ExcludedDomains  []string      // Name constraints: excluded domains
-	CRLBaseURL       string        // Base URL for the CRL Distribution Point extension
+	Name                 string        // Unique name for the sub-CA
+	ParentCA             string        // Parent CA name (issuing CA)
+	KeyType              string        // Key type (ecdsa-p256, ecdsa-p384, rsa-2048, etc.)
+	Validity             time.Duration // Certificate validity period
+	MaxPathLen           int           // Path length constraint (0 for end-entity only)
+	KeyUsage             []string      // Key usage extensions
+	Protocol             string        // Protocol identifier (scep, cmp, acme, est)
+	PermittedDomains     []string      // Name constraints: permitted domains
+	ExcludedDomains      []string      // Name constraints: excluded domains
+	CRLBaseURL           string        // Base URL for the CRL Distribution Point extension
+	PQCPolicy            string        // AIC-03 deployment policy (pqc-required, ...)
+	PQCMigrationDeadline string        // optional RFC3339/date; after this classical is rejected
 }
 
 // SubCAResult holds the result of sub-CA creation.
@@ -191,28 +195,35 @@ func IssueSubCA(database *db.DB, cfg *SubCAConfig, parentCert *x509.Certificate,
 	}
 
 	// Compute SubjectKeyId
-	pubBytes, _ := x509.MarshalPKIXPublicKey(signer.Public())
+	pubBytes, _ := pki.MarshalPublicKeySPKI(signer.Public())
 	ski := sha256hash(pubBytes)[:20]
 	tmpl.SubjectKeyId = ski
 
 	// Set AuthorityKeyId from parent
 	if parentCert != nil {
-		caPubBytes, _ := x509.MarshalPKIXPublicKey(parentCert.PublicKey)
+		caPubBytes, _ := pki.SPKIDER(parentCert)
 		tmpl.AuthorityKeyId = sha256hash(caPubBytes)[:20]
 	} else {
 		tmpl.AuthorityKeyId = ski
 	}
 
 	// Sign certificate
-	certDER, err := x509.CreateCertificate(rand.Reader, tmpl, parentCert, signer.Public(), parentKey)
+	certDER, err := pki.CreateCertificate(rand.Reader, tmpl, parentCert, signer.Public(), parentKey)
 	if err != nil {
 		return nil, fmt.Errorf("create certificate: %w", err)
+	}
+	if err := checkCertSizeEnvelope(certDER, signer.Public(), parentKey.Public()); err != nil {
+		return nil, err
 	}
 
 	// Parse certificate
 	cert, err := x509.ParseCertificate(certDER)
 	if err != nil {
 		return nil, fmt.Errorf("parse signed cert: %w", err)
+	}
+	policy := EffectivePQCPolicy(cfg.PQCPolicy, cfg.PQCMigrationDeadline, time.Now())
+	if err := EnforceCertificatePolicy(policy, cert, signer.Public(), parentKey.Public()); err != nil {
+		return nil, err
 	}
 
 	// Encode to PEM
@@ -222,7 +233,7 @@ func IssueSubCA(database *db.DB, cfg *SubCAConfig, parentCert *x509.Certificate,
 	})
 
 	// Encode private key to PEM
-	keyDER, err := x509.MarshalPKCS8PrivateKey(signer)
+	keyDER, err := pki.MarshalPrivateKeyPKCS8(signer)
 	if err != nil {
 		return nil, fmt.Errorf("marshal private key: %w", err)
 	}

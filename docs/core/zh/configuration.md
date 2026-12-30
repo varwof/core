@@ -56,6 +56,8 @@ varwof init-config > core.json
 | `k8s_enabled` | bool | false | 启用 `/api/v1/k8s/sign` 端点 |
 | `policy` | string | `""` | CN/SAN 允许/拒绝策略 JSON 路径 |
 | `enforce_policy` | bool | false | 使缺失策略成为硬错误 |
+| `pqc_policy` | string | `""` | AIC-03 部署策略：`pqc-required` / `hybrid-preferred` / `legacy-classical` |
+| `pqc_migration_deadline` | string | `""` | 可选迁移截止时间（RFC3339 或 `YYYY-MM-DD`）；到期后 `hybrid-preferred`/`legacy-classical` 按 `pqc-required` 执行 |
 
 ---
 
@@ -160,7 +162,11 @@ varwof init-config > core.json
 
 ### 支持的密钥类型
 
-`ecdsa-p256`、`ecdsa-p384`、`ecdsa-p521`、`ed25519`、`rsa-2048`、`rsa-4096`、`rsa-8192`、`sm2`（需要 `-tags gmsm`）
+`ecdsa-p256`、`ecdsa-p384`、`ecdsa-p521`、`ed25519`、`rsa-2048`、`rsa-4096`、`rsa-8192`、`sm2`（需要 `-tags gmsm`）、`ml-dsa-44`、`ml-dsa-65`、`ml-dsa-87`，以及 RFC 10073 Composite ML-DSA 名称（例如 `id-MLDSA65-ECDSA-P256-SHA512`）
+
+### PQC 部署策略
+
+`pqc_policy` 控制 AIC/证书签发与验证的算法策略：`pqc-required` 拒绝任何经典-only 的授权路径（DA 签名、证书签名与公钥、trust anchor 公钥）；`hybrid-preferred` 允许经典与 PQC 混合、记录算法，并在调用方未指定 `key_type` 时优先使用 ML-DSA-65；`legacy-classical` 显式拒绝 PQC。设置 `pqc_migration_deadline` 后，到期日起 `hybrid-preferred` 与 `legacy-classical` 自动按 `pqc-required` 执行，未指定 `key_type` 时也优先 ML-DSA-65。空字符串保持旧行为。PQC 证书上限 32 KB（经典证书上限 16 KB）。
 
 ### 支持的哈希算法
 

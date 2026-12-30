@@ -7,6 +7,7 @@ import (
 	"encoding/asn1"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/varwof/core/internal/ca"
 	"github.com/varwof/engine/db"
+	pki "github.com/varwof/types"
 )
 
 // Config is the top-level configuration for varwof-core.
@@ -48,6 +50,10 @@ type Config struct {
 	// backward-compatible behavior; deployments that rely on policy restrictions
 	// should set this to fail closed when policy.json is missing/unloaded.
 	EnforcePolicy *bool `json:"enforce_policy,omitempty"`
+	// PQCPolicy selects the draft-wei-aic-identity-cert-03 deployment profile:
+	// pqc-required, hybrid-preferred, legacy-classical, or empty (unspecified).
+	PQCPolicy            string `json:"pqc_policy,omitempty"`
+	PQCMigrationDeadline string `json:"pqc_migration_deadline,omitempty"`
 	// RequireTLSServerSAN, when true, rejects issuance of TLS-server certificates
 	// that carry no subjectAltName (RFC 5280 §4.1.2.6 / RFC 6125). Default false
 	// (backward compatible) mirrors enforce_policy.
@@ -452,6 +458,20 @@ var validKeyTypes = map[string]bool{
 	"rsa-2048":   true,
 	"rsa-4096":   true,
 	"rsa-8192":   true,
+	"ml-dsa-44":  true,
+	"ml-dsa-65":  true,
+	"ml-dsa-87":  true,
+	"mldsa-44":   true,
+	"mldsa-65":   true,
+	"mldsa-87":   true,
+}
+
+func isValidKeyType(keyType string) bool {
+	if validKeyTypes[keyType] {
+		return true
+	}
+	_, ok := pki.CompositeMLDSAOIDFromName(keyType)
+	return ok
 }
 
 var validHashes = map[string]bool{
@@ -470,11 +490,17 @@ var validPGSSLMode = map[string]bool{
 }
 
 func Validate(cfg *Config) error {
-	if cfg.Defaults.KeyType != "" && !validKeyTypes[cfg.Defaults.KeyType] {
+	if cfg.Defaults.KeyType != "" && !isValidKeyType(cfg.Defaults.KeyType) {
 		return fmt.Errorf("config: invalid defaults.key_type %q", cfg.Defaults.KeyType)
 	}
 	if cfg.Defaults.Hash != "" && !validHashes[cfg.Defaults.Hash] {
 		return fmt.Errorf("config: invalid defaults.hash %q", cfg.Defaults.Hash)
+	}
+	if _, err := ca.ParsePQCPolicy(cfg.PQCPolicy); err != nil {
+		return fmt.Errorf("config: invalid pqc_policy: %w", err)
+	}
+	if _, err := ca.ParseMigrationDeadline(cfg.PQCMigrationDeadline); err != nil {
+		return fmt.Errorf("config: invalid pqc_migration_deadline: %w", err)
 	}
 	switch cfg.DeviceProfile {
 	case DeviceProfileDefault, DeviceProfileLowMem, DeviceProfileHighThroughput:
@@ -977,7 +1003,46 @@ func (c *Config) normalizeDefaults() {
 	if c.Defaults.Realm == "" {
 		c.Defaults.Realm = "example.com"
 	}
+	c.applyPGDSN()
 	c.applyDeviceProfile()
+}
+
+// applyPGDSN wires the structured `pg:` config block into cfg.DB (which is the
+// DSN actually passed to db.Open). Without this the block was validated but
+// silently ignored. An explicit PG.DSN wins; otherwise a postgres URL is built
+// from the fields, defaulting sslmode to require when unspecified.
+func (c *Config) applyPGDSN() {
+	if c.PG.DSN != "" {
+		c.DB = c.PG.DSN
+		return
+	}
+	if c.PG.Host == "" && c.PG.User == "" && c.PG.DBName == "" {
+		return
+	}
+	port := c.PG.Port
+	if port == 0 {
+		port = 5432
+	}
+	u := url.URL{
+		Scheme: "postgres",
+		Host:   net.JoinHostPort(c.PG.Host, strconv.Itoa(port)),
+		Path:   "/" + c.PG.DBName,
+	}
+	if c.PG.User != "" {
+		if c.PG.Password != "" {
+			u.User = url.UserPassword(c.PG.User, c.PG.Password)
+		} else {
+			u.User = url.User(c.PG.User)
+		}
+	}
+	ssl := c.PG.SSLMode
+	if ssl == "" {
+		ssl = "require"
+	}
+	q := url.Values{}
+	q.Set("sslmode", ssl)
+	u.RawQuery = q.Encode()
+	c.DB = u.String()
 }
 
 // ApplyDeviceProfile re-runs device-profile default filling on a config that

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/varwof/engine/db"
+	pki "github.com/varwof/types"
 )
 
 // crlNumber is a process-global monotonic floor for CRL numbers, seeded at
@@ -330,7 +331,12 @@ func generateCRL(cfg *CRLConfig, dcfg *DeltaCRLConfig) ([]byte, error) {
 		})
 	}
 
-	crlDER, err := x509.CreateRevocationList(rand.Reader, rl, cfg.CACert, cfg.CAKey)
+	var crlDER []byte
+	if pki.IsPQCPublicKey(cfg.CAKey.Public()) {
+		crlDER, err = createPQCCRL(cfg, rl)
+	} else {
+		crlDER, err = x509.CreateRevocationList(rand.Reader, rl, cfg.CACert, cfg.CAKey)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("create CRL: %w", err)
 	}

@@ -59,9 +59,13 @@ func (m *mockNonceStore) ConsumeNonce(nonce []byte) error {
 func TestBuildRenewalToken_Valid(t *testing.T) {
 	uid := PrincipalUid{Version: 1, Realm: "varwof", Identifier: "user@varwof.com"}
 	keyHash := sha256.Sum256([]byte("new-public-key"))
-	ext, err := BuildRenewalToken([]byte{1, 2, 3, 4}, uid, keyHash[:], nil)
+	token, err := BuildRenewalToken([]byte{1, 2, 3, 4}, uid, keyHash[:], nil)
 	if err != nil {
 		t.Fatalf("BuildRenewalToken failed: %v", err)
+	}
+	ext, err := token.Extension()
+	if err != nil {
+		t.Fatalf("Extension failed: %v", err)
 	}
 	if !ext.Id.Equal(OIDRenewalToken) {
 		t.Fatalf("expected OIDRenewalToken, got %v", ext.Id)
@@ -73,27 +77,27 @@ func TestBuildRenewalToken_Valid(t *testing.T) {
 		t.Fatal("expected non-empty value")
 	}
 
-	token, err := ParseRenewalToken(&ext)
+	parsed, err := ParseRenewalToken(&ext)
 	if err != nil {
 		t.Fatalf("ParseRenewalToken failed: %v", err)
 	}
-	if token == nil {
+	if parsed == nil {
 		t.Fatal("expected non-nil token")
 	}
-	if len(token.OldCertSerial) != 4 {
-		t.Fatalf("expected serial length 4, got %d", len(token.OldCertSerial))
+	if len(parsed.OldCertSerial) != 4 {
+		t.Fatalf("expected serial length 4, got %d", len(parsed.OldCertSerial))
 	}
-	if !token.VerifyNonce() {
+	if !parsed.VerifyNonce() {
 		t.Fatal("expected valid 16-byte nonce")
 	}
-	if token.IsExpired() {
+	if parsed.IsExpired() {
 		t.Fatal("expected non-expired token")
 	}
-	if token.ValidityPeriod != 300 {
-		t.Fatalf("expected validityPeriod 300, got %d", token.ValidityPeriod)
+	if parsed.ValidityPeriod != 300 {
+		t.Fatalf("expected validityPeriod 300, got %d", parsed.ValidityPeriod)
 	}
-	if token.PrincipalUid.Identifier != "user@varwof.com" {
-		t.Fatalf("expected principalUid identifier, got %s", token.PrincipalUid.Identifier)
+	if parsed.PrincipalUid.Identifier != "user@varwof.com" {
+		t.Fatalf("expected principalUid identifier, got %s", parsed.PrincipalUid.Identifier)
 	}
 }
 
@@ -101,13 +105,15 @@ func TestBuildRenewalToken_WithStore(t *testing.T) {
 	store := newMockNonceStore()
 	uid := PrincipalUid{Version: 1, Realm: "r", Identifier: "i"}
 	keyHash := sha256.Sum256([]byte("key"))
-	ext, err := BuildRenewalToken([]byte{1}, uid, keyHash[:], store)
+	token, err := BuildRenewalToken([]byte{1}, uid, keyHash[:], store)
 	if err != nil {
 		t.Fatalf("BuildRenewalToken with store failed: %v", err)
 	}
-	token, _ := ParseRenewalToken(&ext)
 	if token == nil {
 		t.Fatal("expected non-nil token")
+	}
+	if _, err := token.Extension(); err != nil {
+		t.Fatalf("Extension failed: %v", err)
 	}
 
 	store.mu.Lock()
@@ -235,6 +241,8 @@ func TestValidateAndConsumeNonce_NilToken(t *testing.T) {
 
 func TestValidateAndConsumeNonce_NilStore(t *testing.T) {
 	token := &RenewalTokenExt{
+		OldCertSerial:  []byte{1},
+		NewKeyHash:     make([]byte, 32),
 		Nonce:          make([]byte, 16),
 		Timestamp:      time.Now(),
 		ValidityPeriod: 300,
@@ -248,12 +256,74 @@ func TestValidateAndConsumeNonce_NilStore(t *testing.T) {
 func TestValidateAndConsumeNonce_Expired(t *testing.T) {
 	store := newMockNonceStore()
 	token := &RenewalTokenExt{
+		OldCertSerial:  []byte{1},
+		NewKeyHash:     make([]byte, 32),
 		Nonce:          make([]byte, 16),
 		Timestamp:      time.Now().Add(-1 * time.Hour),
 		ValidityPeriod: 300,
 	}
 	if err := ValidateAndConsumeNonce(token, store); err == nil {
 		t.Fatal("expected error for expired token")
+	}
+}
+
+// TestValidateAndConsumeNonce_RejectsInvalidConstraints pins the fix for a
+// token that is structurally invalid (no serial, over-long validityPeriod) but
+// has a valid 16-byte, unexpired nonce present in the store: it must be
+// rejected by ValidateConstraints, and its nonce must NOT be consumed.
+func TestValidateAndConsumeNonce_RejectsInvalidConstraints(t *testing.T) {
+	store := newMockNonceStore()
+	token := &RenewalTokenExt{
+		OldCertSerial:  nil, // invalid
+		NewKeyHash:     make([]byte, 32),
+		Nonce:          make([]byte, 16),
+		Timestamp:      time.Now(),
+		ValidityPeriod: 100000, // exceeds 300s bound
+	}
+	if err := token.ValidateConstraints(); err == nil {
+		t.Fatal("ValidateConstraints should reject this token")
+	}
+	if err := ValidateAndConsumeNonce(token, store); err == nil {
+		t.Fatal("ValidateAndConsumeNonce must reject a structurally invalid token")
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	for _, c := range store.calls {
+		if len(c) >= 8 && c[:8] == "consume:" {
+			t.Fatalf("nonce must not be consumed for an invalid token, calls=%v", store.calls)
+		}
+	}
+}
+
+// TestBuildRenewalToken_TimestampUTC pins the UTC normalization of the token
+// timestamp: a DER-encoded GeneralizedTime must end in 'Z' (or carry an
+// explicit offset), never the local timezone of the issuing process.
+func TestBuildRenewalToken_TimestampUTC(t *testing.T) {
+	if time.Now().UTC().Format("MST") == time.Now().Format("MST") {
+		t.Skip("test host runs in UTC; local/UTC are indistinguishable")
+	}
+	keyHash := sha256.Sum256([]byte("k"))
+	token, err := BuildRenewalToken([]byte{1}, PrincipalUid{}, keyHash[:], nil)
+	if err != nil {
+		t.Fatalf("BuildRenewalToken: %v", err)
+	}
+	if loc := token.Timestamp.Location(); loc != time.UTC {
+		t.Fatalf("timestamp location = %v, want UTC", loc)
+	}
+	ext, err := token.Extension()
+	if err != nil {
+		t.Fatalf("Extension: %v", err)
+	}
+	parsed, err := ParseRenewalToken(&ext)
+	if err != nil {
+		t.Fatalf("ParseRenewalToken: %v", err)
+	}
+	if parsed.Timestamp.Location() != time.UTC {
+		t.Fatalf("round-tripped timestamp location = %v, want UTC", parsed.Timestamp.Location())
+	}
+	// GeneralizedTime carries second precision; compare at that granularity.
+	if parsed.Timestamp.Unix() != token.Timestamp.Unix() {
+		t.Fatalf("round-trip timestamp mismatch: %v != %v", parsed.Timestamp, token.Timestamp)
 	}
 }
 

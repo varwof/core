@@ -134,7 +134,7 @@ func ParsePrincipalUid(s string) (PrincipalUid, error) {
 
 // MakePrincipalUidFromCert constructs a PrincipalUid from a certificate (KeyHash = SPKI SHA-256, used for CA issuance).
 func MakePrincipalUidFromCert(realm, identifier string, cert *x509.Certificate) PrincipalUid {
-	pubBytes, _ := x509.MarshalPKIXPublicKey(cert.PublicKey)
+	pubBytes, _ := pki.SPKIDER(cert)
 	h := sha256.Sum256(pubBytes)
 	return PrincipalUid{
 		Version:    1,
@@ -147,7 +147,7 @@ func MakePrincipalUidFromCert(realm, identifier string, cert *x509.Certificate) 
 
 // SPKIHash returns the SPKI DER SHA-256 digest of the public key (v1.7.1 keyHash computation method).
 func SPKIHash(pub crypto.PublicKey) []byte {
-	pubBytes, err := x509.MarshalPKIXPublicKey(pub)
+	pubBytes, err := pki.MarshalPublicKeySPKI(pub)
 	if err != nil {
 		return nil
 	}
@@ -368,6 +368,9 @@ func ParseAIC(cert *x509.Certificate) (*AIC, error) {
 			if !aic.DelegationAuthorization.isPresent() {
 				return nil, fmt.Errorf("aic: delegationAuthorization is required but missing")
 			}
+			if aic.Version != pki.DAVersion1 && aic.Version != pki.DAVersion2 {
+				return nil, fmt.Errorf("aic: unsupported version %d (must be 1 or 2)", aic.Version)
+			}
 			return &aic, nil
 		}
 	}
@@ -475,6 +478,7 @@ func (a *AIC) Config() *AICConfig {
 		DelegationMode:           a.DelegationMode,
 		Capabilities:             a.Capabilities,
 		AuthorizationConstraints: a.AuthorizationConstraints,
+		Version:                  a.Version,
 	}
 	if len(a.DelegationAuthorization.SignatureValue) > 0 || len(a.DelegationAuthorization.Nonce) > 0 {
 		da := a.DelegationAuthorization

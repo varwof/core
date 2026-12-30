@@ -18,7 +18,7 @@
 # 1. 安装二进制文件
 cp varwof /usr/local/bin/varwof
 cp deploy/init.sh /usr/local/bin/pki-init
-cp deploy/pki-backup.sh /usr/local/bin/pki-backup
+cp deploy/varwof-core-backup.sh /usr/local/bin/varwof-core-backup
 
 # 2. 配置
 mkdir -p /etc/varwof/core
@@ -26,9 +26,9 @@ cp core.json /etc/varwof/core/core.json
 # 编辑 /etc/varwof/core/core.json
 
 # 3. 安装服务
-cp deploy/pki.service /etc/systemd/system/pki.service
+cp deploy/varwof-core.service /etc/systemd/system/varwof-core.service
 systemctl daemon-reload
-systemctl enable --now pki
+systemctl enable --now varwof-core
 
 # 4. 验证
 curl http://localhost:8443/healthz
@@ -77,7 +77,7 @@ varwof init-full \
 
 ```json
 {
-  "db": "/var/lib/pki/pki.db"
+  "db": "/etc/varwof/core/pki.db"
 }
 ```
 
@@ -221,14 +221,14 @@ server {
 ### systemd 定时器（推荐）
 
 ```bash
-cp deploy/pki-backup.service /etc/systemd/system/pki-backup.service
-cp deploy/pki-backup.timer /etc/systemd/system/pki-backup.timer
+cp deploy/varwof-core-backup.service /etc/systemd/system/varwof-core-backup.service
+cp deploy/varwof-core-backup.timer /etc/systemd/system/varwof-core-backup.timer
 systemctl daemon-reload
-systemctl enable --now pki-backup.timer
+systemctl enable --now varwof-core-backup.timer
 ```
 
 - 自动每日备份
-- 备份路径：`/var/lib/pki/backups/pki-YYYYMMDD-HHMMSS.db`
+- 备份路径：`/var/lib/varwof/backups/pki-YYYYMMDD-HHMMSS.db`
 - 保留 90 天
 - 使用 `VACUUM INTO`（在线，无停机）
 
@@ -242,7 +242,7 @@ varwof db backup --output /backup/pki-$(date +%Y%m%d).db
 
 ```bash
 systemctl stop pki
-cp /backup/pki-20260101.db /var/lib/pki/pki.db
+cp /backup/pki-20260101.db /etc/varwof/core/pki.db
 systemctl start pki
 ```
 

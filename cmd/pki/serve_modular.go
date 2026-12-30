@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -93,10 +94,11 @@ func serveTSA(cfg *internal.Config, database *db.DB, _ []string) error {
 		TLSClientKey:  cfg.TSA.TLSClientKey,
 	}, stopCh)
 
-	srv := &http.Server{
-		Addr:    addr,
-		Handler: tsaHandler,
+	handler := tsaHandler
+	if internal.BoolOr(cfg.RateLimit.Enabled, false) {
+		handler = serve.NewRateLimiter(cfg.RateLimit.Rate, cfg.RateLimit.Burst).Middleware(handler)
 	}
+	srv := newHTTPServer(addr, handler)
 	go func() {
 		slog.Info("serve: tsa (standalone)", "addr", addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -122,10 +124,11 @@ func serveOCSP(cfg *internal.Config, database *db.DB, _ []string) error {
 		return err
 	}
 
-	srv := &http.Server{
-		Addr:    addr,
-		Handler: ocspHandler,
+	handler := ocspHandler
+	if internal.BoolOr(cfg.RateLimit.Enabled, false) {
+		handler = serve.NewRateLimiter(cfg.RateLimit.Rate, cfg.RateLimit.Burst).Middleware(handler)
 	}
+	srv := newHTTPServer(addr, handler)
 	go func() {
 		slog.Info("serve: ocsp (standalone)", "addr", addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -160,10 +163,7 @@ func serveCRL(cfg *internal.Config, database *db.DB, _ []string) error {
 	if internal.BoolOr(cfg.Serve.MetricsEnabled, false) {
 		wrapFn = serve.WrapHandlerWithMetrics
 	}
-	srv := &http.Server{
-		Addr:    addr,
-		Handler: wrapFn(mux),
-	}
+	srv := newHTTPServer(addr, wrapFn(mux))
 	go func() {
 		slog.Info("serve: crl (standalone)", "addr", addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -182,6 +182,16 @@ func serveAPI(cfg *internal.Config, database *db.DB, _ []string) error {
 		addr = cfg.Serve.Addr
 	}
 	slog.Debug("serve: api config", "APIAddr", cfg.Serve.APIAddr, "Addr", cfg.Serve.Addr, "resolved", addr)
+
+	// Memory-authoritative state (engine, record buffer, nonce/revocation
+	// caches) is single-writer. Refuse a second API engine on the same DB.
+	serveLock := database.NewDistLock()
+	if ok, err := serveLock.TryLock(context.Background(), db.LockKeyServe); err != nil {
+		return fmt.Errorf("acquire serve lock: %w", err)
+	} else if !ok {
+		return fmt.Errorf("another core API/full instance is already active for this database")
+	}
+	defer func() { _ = serveLock.Unlock(db.LockKeyServe) }()
 
 	mux := serve.NewFull(cfg, database, bundle,
 		http.NotFoundHandler(),
@@ -207,10 +217,10 @@ func serveAPI(cfg *internal.Config, database *db.DB, _ []string) error {
 	if internal.BoolOr(cfg.Serve.MetricsEnabled, false) {
 		wrapFn = serve.WrapHandlerWithMetrics
 	}
-	srv := &http.Server{
-		Addr:    addr,
-		Handler: wrapFn(mux),
+	if !isLoopbackAddr(addr) {
+		slog.Warn("serve: standalone API listener is HTTP-only on a non-loopback address; terminate TLS in front of it", "addr", addr)
 	}
+	srv := newHTTPServer(addr, wrapFn(mux))
 	go func() {
 		slog.Info("serve: api+web (standalone)", "addr", addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -236,6 +246,18 @@ func serveFull(cfg *internal.Config, args []string) error {
 			database.Close()
 		}
 	}()
+
+	// Single active full/API server per database: in-memory engine, WAL,
+	// revocation and nonce state are process-local.
+	serveLock := database.NewDistLock()
+	if ok, lockErr := serveLock.TryLock(context.Background(), db.LockKeyServe); lockErr != nil {
+		database.Close()
+		return fmt.Errorf("acquire serve lock: %w", lockErr)
+	} else if !ok {
+		database.Close()
+		return fmt.Errorf("another core API/full instance is already active for this database")
+	}
+	defer func() { _ = serveLock.Unlock(db.LockKeyServe) }()
 
 	if err := startServers(cfg, database); err != nil {
 		database.Close()

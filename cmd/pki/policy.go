@@ -14,6 +14,7 @@ import (
 	"github.com/varwof/core/auth"
 	"github.com/varwof/core/internal"
 	"github.com/varwof/core/internal/ca"
+	"github.com/varwof/core/internal/pqcms"
 	"github.com/varwof/pkcs7"
 )
 
@@ -76,7 +77,7 @@ func cmdPolicySign(cfg *internal.Config, args []string) error {
 		return fmt.Errorf("policy sign: signer cert must carry admin OU (got subject=%q)", cert.Subject.String())
 	}
 
-	sig, err := pkcs7.BuildSignedData(pkcs7.OIDData, data, cert, key, nil)
+	sig, err := pqcms.BuildSignedData(pkcs7.OIDData, data, cert, key, nil)
 	if err != nil {
 		return fmt.Errorf("policy sign: build signature: %w", err)
 	}

@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -61,10 +62,12 @@ type RecordBuffer struct {
 // maxLatency: maximum wait time before forced flush (recommended 500ms)
 // walPath: WAL file path, empty string = WAL disabled (crash unsafe)
 func NewRecordBuffer(getDB func() *db.DB, threshold int, maxPending int32, maxLatency time.Duration, walPath string) (*RecordBuffer, error) {
-	// Replay existing WAL first (restart recovery)
+	// Replay existing WAL first (restart recovery). A replay failure must not
+	// truncate the WAL: fail startup of the buffer and preserve the file for
+	// operator recovery so acknowledged records are not silently lost.
 	if walPath != "" {
 		if err := replayWAL(getDB, walPath); err != nil {
-			slog.Warn("record_buffer: WAL replay failed, continuing", "path", walPath, "error", err)
+			return nil, fmt.Errorf("record_buffer: replay WAL %s: %w", walPath, err)
 		}
 	}
 
@@ -115,8 +118,7 @@ func replayWAL(getDB func() *db.DB, walPath string) error {
 		}
 		var rec db.CertRecord
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
-			slog.Warn("record_buffer: skip corrupt WAL line", "error", err)
-			continue
+			return fmt.Errorf("corrupt WAL line: %w", err)
 		}
 		records = append(records, &rec)
 	}

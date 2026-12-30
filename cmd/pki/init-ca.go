@@ -58,16 +58,18 @@ func cmdInitCA(cfg *internal.Config, args []string) error {
 	defer database.Close()
 
 	createCfg := &ca.CreateConfig{
-		DB:             database,
-		Name:           *name,
-		Profile:        ca.Profile(*profileName),
-		KeyType:        *keyTypeName,
-		Validity:       time.Duration(*validityDays) * 24 * time.Hour,
-		CRLBaseURL:     cfg.CRL.CRLBaseURL,
-		OCSPURL:        cfg.Defaults.OCSPURL,
-		IssuerURL:      cfg.Defaults.IssuerURL,
-		DefaultCountry: cfg.Defaults.DefaultCountry,
-		DefaultOrg:     cfg.Defaults.DefaultOrg,
+		DB:                   database,
+		Name:                 *name,
+		Profile:              ca.Profile(*profileName),
+		KeyType:              *keyTypeName,
+		Validity:             time.Duration(*validityDays) * 24 * time.Hour,
+		CRLBaseURL:           cfg.CRL.CRLBaseURL,
+		OCSPURL:              cfg.Defaults.OCSPURL,
+		IssuerURL:            cfg.Defaults.IssuerURL,
+		DefaultCountry:       cfg.Defaults.DefaultCountry,
+		DefaultOrg:           cfg.Defaults.DefaultOrg,
+		PQCPolicy:            cfg.PQCPolicy,
+		PQCMigrationDeadline: cfg.PQCMigrationDeadline,
 	}
 
 	if *permittedDNS != "" {

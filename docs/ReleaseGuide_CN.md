@@ -50,5 +50,7 @@ go build -ldflags "-X main.version=1.0.1" -o pki ./cmd/pki/
 - [ ] 测试全过（`go test ./...`）
 - [ ] 零警告（`go vet ./...`）
 - [ ] 版本号已更新
+- [ ] `types` / `engine` 依赖已打 tag，并移除 `go.mod` 中的本地 `replace`
+- [ ] 跨语言 PQC 互操作脚本通过（`types/scripts/check-pqc-interop.sh`）
 - [ ] Git tag 已打并推送
 - [ ] 发布二进制已验证

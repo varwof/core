@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"database/sql"
 	"encoding/base64"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -517,6 +518,7 @@ func loadOCSPConfig(cfg *internal.Config, database *db.DB) (http.Handler, error)
 // private-key operations to the remote signer instead of a local key file.
 func applyKeyBackend(cfg *internal.Config) error {
 	if cfg.KeyBackend.Type != "remote_hsm" || cfg.KeyBackend.URL == "" {
+		ca.SetRemoteSignerConfig(nil)
 		return nil
 	}
 	rc := &remotesigner.Config{
@@ -716,12 +718,31 @@ func policySigningOpts(cfg *internal.Config) (*auth.PolicySignatureOptions, erro
 	if caFile == "" {
 		caFile = cfg.Serve.TLSClientCA
 	}
-	var roots *x509.CertPool
+	var (
+		roots     *x509.CertPool
+		rootCerts []*x509.Certificate
+	)
 	if caFile != "" {
 		var err error
 		roots, err = auth.LoadCAFromFile(caFile)
 		if err != nil {
 			return nil, fmt.Errorf("policy_signing: load CA %s: %w", caFile, err)
+		}
+		if pemData, rerr := os.ReadFile(caFile); rerr == nil {
+			rest := pemData
+			for {
+				block, rem := pem.Decode(rest)
+				if block == nil {
+					break
+				}
+				rest = rem
+				if block.Type != "CERTIFICATE" {
+					continue
+				}
+				if c, perr := x509.ParseCertificate(block.Bytes); perr == nil {
+					rootCerts = append(rootCerts, c)
+				}
+			}
 		}
 	}
 	requireAdminOU := true
@@ -733,6 +754,7 @@ func policySigningOpts(cfg *internal.Config) (*auth.PolicySignatureOptions, erro
 	}
 	return &auth.PolicySignatureOptions{
 		Roots:          roots,
+		RootCerts:      rootCerts,
 		RequireAdminOU: requireAdminOU,
 	}, nil
 }
@@ -965,29 +987,18 @@ func startServers(cfg *internal.Config, database *db.DB) error {
 		wrapFn = serve.WrapHandlerWithMetrics
 	}
 
-	httpServer = &http.Server{
-		Addr:    cfg.Serve.Addr,
-		Handler: wrapFn(fullMux),
-	}
-	srv := httpServer
-	go func() {
-		slog.Info("serve: http (TSA+OCSP+Web+API)", "addr", srv.Addr)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			slog.Error("serve: http error", "error", err)
+	// Build and validate the HTTPS/mTLS listener before starting any HTTP
+	// listener so configuration errors fail closed at startup.
+	var tlsCfg *tls.Config
+	if cfg.Serve.TLSAddr != "" {
+		if cfg.Serve.TLSCert == "" || cfg.Serve.TLSKey == "" {
+			return fmt.Errorf("serve: tls_addr %q set but tls_cert or tls_key is missing", cfg.Serve.TLSAddr)
 		}
-	}()
-
-	// Dedicated internal /metrics listener (serve.metrics_addr): network-isolated
-	// scraping so Prometheus never needs to hit the public principal entrypoint.
-	startMetricsListener(cfg, func() *engine.Engine { return fullMux.Engine() }, fullMux.Config, fullMux.Database)
-
-	if cfg.Serve.TLSAddr != "" && cfg.Serve.TLSCert != "" && cfg.Serve.TLSKey != "" {
 		tlsCert, err := loadServerCertificate(cfg.Serve.TLSCert, cfg.Serve.TLSChain, cfg.Serve.TLSKey)
 		if err != nil {
-			slog.Error("serve: load TLS cert", "error", err)
 			return fmt.Errorf("load TLS cert: %w", err)
 		}
-		tlsCfg := &tls.Config{
+		tlsCfg = &tls.Config{
 			Certificates: []tls.Certificate{tlsCert},
 			MinVersion:   tls.VersionTLS12,
 			CipherSuites: []uint16{
@@ -1002,24 +1013,44 @@ func startServers(cfg *internal.Config, database *db.DB) error {
 		if cfg.Serve.TLSClientCA != "" {
 			caData, err := os.ReadFile(cfg.Serve.TLSClientCA)
 			if err != nil {
-				slog.Error("serve: read tls_client_ca", "error", err)
-			} else {
-				caPool := x509.NewCertPool()
-				if caPool.AppendCertsFromPEM(caData) {
-					tlsCfg.ClientAuth = tls.RequireAndVerifyClientCert
-					tlsCfg.ClientCAs = caPool
-					tlsCfg.VerifyPeerCertificate = verifyClientCertRevocation(database)
-					slog.Info("serve: mTLS enabled", "client_ca", cfg.Serve.TLSClientCA)
-				} else {
-					slog.Error("serve: failed to parse tls_client_ca PEM")
-				}
+				return fmt.Errorf("serve: read tls_client_ca: %w", err)
 			}
+			caPool := x509.NewCertPool()
+			if !caPool.AppendCertsFromPEM(caData) {
+				return fmt.Errorf("serve: failed to parse tls_client_ca PEM %q", cfg.Serve.TLSClientCA)
+			}
+			tlsCfg.ClientAuth = tls.RequireAndVerifyClientCert
+			tlsCfg.ClientCAs = caPool
+			tlsCfg.VerifyPeerCertificate = verifyClientCertRevocation(database)
+			slog.Info("serve: mTLS enabled", "client_ca", cfg.Serve.TLSClientCA)
 		}
-		tlsServer = &http.Server{
-			Addr:      cfg.Serve.TLSAddr,
-			Handler:   wrapFn(fullMux),
-			TLSConfig: tlsCfg,
+	}
+
+	httpHandler := wrapFn(fullMux)
+	httpLabel := "TSA+OCSP+Web+API"
+	if tlsCfg != nil {
+		// With HTTPS/mTLS active, the plaintext listener only serves public
+		// protocol/health/CRL paths; authenticated API, OAuth and web console
+		// traffic must use HTTPS.
+		httpHandler = serve.PlaintextOnly(httpHandler)
+		httpLabel = "TSA+OCSP+CRL+health (plaintext)"
+	}
+	httpServer = newHTTPServer(cfg.Serve.Addr, httpHandler)
+	srv := httpServer
+	go func() {
+		slog.Info("serve: http ("+httpLabel+")", "addr", srv.Addr)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			slog.Error("serve: http error", "error", err)
 		}
+	}()
+
+	// Dedicated internal /metrics listener (serve.metrics_addr): network-isolated
+	// scraping so Prometheus never needs to hit the public principal entrypoint.
+	startMetricsListener(cfg, func() *engine.Engine { return fullMux.Engine() }, fullMux.Config, fullMux.Database)
+
+	if tlsCfg != nil {
+		tlsServer = newHTTPServer(cfg.Serve.TLSAddr, wrapFn(fullMux))
+		tlsServer.TLSConfig = tlsCfg
 		tlsSrv := tlsServer
 		go func() {
 			slog.Info("serve: https (TSA+OCSP+Web+API)", "addr", tlsSrv.Addr)
@@ -1030,8 +1061,6 @@ func startServers(cfg *internal.Config, database *db.DB) error {
 				slog.Error("serve: https error", "error", err)
 			}
 		}()
-	} else if cfg.Serve.TLSAddr != "" {
-		slog.Warn("serve: tls_addr set but tls_cert or tls_key missing; HTTPS not started")
 	}
 
 	return nil
@@ -1057,6 +1086,9 @@ func reloadConfigNowWithMuxes(cfgPath string, full, public *serve.Server) {
 	if err := applyKeyBackend(merged); err != nil {
 		slog.Error("reload: key backend", "error", err)
 	}
+	// Drop cached file/remote signers so rotated key files and changed HSM
+	// settings take effect after reload.
+	ca.FlushSignerCache()
 
 	if merged.AuthorizationFile != "" {
 		if p, err := loadPolicyWithSigning(merged, merged.AuthorizationFile); err != nil {

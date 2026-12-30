@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 )
 
 type Cache struct {
 	mu         sync.RWMutex
+	saveMu     sync.Mutex
 	entries    map[string]*list.Element
 	serialKeys map[string]map[string]struct{} // serial → set of cache keys
 	order      *list.List
@@ -164,11 +166,34 @@ func (c *Cache) Save(path string) error {
 	if err != nil {
 		return fmt.Errorf("marshal cache dump: %w", err)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+	// Serialize dumps and use a unique temp file in the same directory so
+	// concurrent Save calls cannot corrupt each other's temp file.
+	c.saveMu.Lock()
+	defer c.saveMu.Unlock()
+	f, err := os.CreateTemp(filepath.Dir(path), ".ocsp-cache-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create cache temp: %w", err)
+	}
+	tmp := f.Name()
+	if err := f.Chmod(0o600); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return fmt.Errorf("chmod cache temp: %w", err)
+	}
+	if _, err := f.Write(raw); err != nil {
+		f.Close()
+		os.Remove(tmp)
 		return fmt.Errorf("write cache dump: %w", err)
 	}
-	return os.Rename(tmp, path)
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("close cache dump: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // orderListSnapshot returns the elements of the LRU list in order. Callers

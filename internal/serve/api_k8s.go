@@ -4,10 +4,11 @@
 package serve
 
 import (
-	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+
+	pki "github.com/varwof/types"
 	"net/http"
 	"os"
 	"strings"
@@ -81,14 +82,14 @@ func (s *Server) apiK8sSign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	csr, err := x509.ParseCertificateRequest(block.Bytes)
+	csr, err := pki.ParseCertificateRequest(block.Bytes)
 	if err != nil {
 		s.apiErr(w, r, http.StatusBadRequest, "api.invalid_csr", err.Error())
 		return
 	}
 	// RFC 2986: reject CSRs whose self-signature does not verify — the requester
 	// must prove control of the private key corresponding to the CSR public key.
-	if err := csr.CheckSignature(); err != nil {
+	if err := pki.CheckCertificateRequestSignature(csr); err != nil {
 		s.apiErr(w, r, http.StatusBadRequest, "api.invalid_csr_signature", err.Error())
 		return
 	}
@@ -124,6 +125,10 @@ func (s *Server) apiK8sSign(w http.ResponseWriter, r *http.Request) {
 	}
 
 	signCfg := &ca.SignConfig{
+
+		PQCPolicy: cfg.PQCPolicy,
+
+		PQCMigrationDeadline:  cfg.PQCMigrationDeadline,
 		DB:                    s.getDB(),
 		CAKey:                 issuerKey,
 		CACert:                issuerCert,

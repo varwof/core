@@ -46,7 +46,8 @@ var (
 	// 1.2 PrincipalAuthorization (v1.5: replaces old UserPermission)
 	OIDPrincipalAuthorization = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 66257, 1, 2}
 
-	// 1.6 RenewalToken (auto-renewal token, I-D §6)
+	// 1.6 RenewalToken (repository-defined one-time renewal authorization; not
+	// defined by the AIC certificate draft — see dev-docs/aic/07-oid-tree.md)
 	OIDRenewalToken = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 66257, 1, 6}
 
 	// ── 3.x National/Industry Certification Extensions ──

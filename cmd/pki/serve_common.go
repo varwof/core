@@ -59,7 +59,7 @@ func startMetricsListener(cfg *internal.Config, getEngine func() *engine.Engine,
 		}
 		return ""
 	})
-	srv := &http.Server{Addr: cfg.Serve.MetricsAddr, Handler: h}
+	srv := newHTTPServer(cfg.Serve.MetricsAddr, h)
 	go func() {
 		slog.Info("serve: metrics (dedicated listener)", "addr", srv.Addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

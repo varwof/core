@@ -257,17 +257,11 @@ func TestAPIVerifyCert_InvalidCert(t *testing.T) {
 // ─── apiUserByID ─────────────────────────────────────────────────
 
 func TestAPIUserByID_Delete_Success(t *testing.T) {
-	srv := newTestServer(t)
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
+	_, handler := newTestServerWithDB(t)
+	fx := newMTLSAdminFixture(t, handler, "user:manage")
 
 	// Delete user with ID=1 (admin — should work even if it's the admin)
-	req, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/v1/users/1", nil)
-	req.SetBasicAuth("admin", "admin")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp := authedMTLSDel(t, fx.Client, fx.Server, "/api/v1/users/1")
 	defer resp.Body.Close()
 	// DeleteUser is idempotent — always succeeds regardless of existence
 	if resp.StatusCode != http.StatusOK {
@@ -288,16 +282,10 @@ func TestAPIUserByID_NotDelete(t *testing.T) {
 }
 
 func TestAPIUserByID_InvalidID(t *testing.T) {
-	srv := newTestServer(t)
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
+	_, handler := newTestServerWithDB(t)
+	fx := newMTLSAdminFixture(t, handler, "user:manage")
 
-	req, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/v1/users/abc", nil)
-	req.SetBasicAuth("admin", "admin")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp := authedMTLSDel(t, fx.Client, fx.Server, "/api/v1/users/abc")
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d", resp.StatusCode)

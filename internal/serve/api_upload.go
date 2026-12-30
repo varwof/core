@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/varwof/core/internal/ca"
 	"github.com/varwof/engine/db"
 )
 
@@ -87,9 +88,7 @@ func (s *Server) apiUploadCert(w http.ResponseWriter, r *http.Request) {
 		profile = "uploaded-" + strings.ToLower(strings.TrimSpace(req.DeviceType))
 	}
 
-	keyAlgo, keySize := keyInfo(cert.PublicKey)
-	ski := hex.EncodeToString(cert.SubjectKeyId)
-	aki := hex.EncodeToString(cert.AuthorityKeyId)
+	_, _, _, keyAlgo, keySize, sigAlgo, ski, aki, _ := ca.ExtractCertFields(cert)
 	fp := sha256.Sum256(cert.Raw)
 	fingerprint := hex.EncodeToString(fp[:])
 
@@ -129,7 +128,7 @@ func (s *Server) apiUploadCert(w http.ResponseWriter, r *http.Request) {
 		IssuerDN:     cert.Issuer.String(),
 		KeyAlgo:      keyAlgo,
 		KeySize:      keySize,
-		SigAlgo:      cert.SignatureAlgorithm.String(),
+		SigAlgo:      sigAlgo,
 		SKI:          ski,
 		AKI:          aki,
 		SAN:          sanStr,
@@ -149,7 +148,7 @@ func (s *Server) apiUploadCert(w http.ResponseWriter, r *http.Request) {
 	if database != nil {
 		detail := fmt.Sprintf("ca=%s cn=%s serial=%s device_type=%s device_name=%s",
 			caName, cert.Subject.CommonName, record.SerialNumber, req.DeviceType, req.DeviceName)
-		_ = database.LogAudit("upload", r.RemoteAddr, r.Method, r.URL.Path, "cert_upload", detail)
+		logAuditDB(database, "upload", r.RemoteAddr, r.Method, r.URL.Path, "cert_upload", detail)
 	}
 
 	resp := certUploadResp{

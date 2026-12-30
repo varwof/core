@@ -16,6 +16,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+
+	pki "github.com/varwof/types"
 	"time"
 
 	"github.com/varwof/types/aicjwt"
@@ -115,12 +117,13 @@ func SignJWT(sc *SignConfig, opts JWTSignOptions) (*SignJWTResult, error) {
 		var agentSPKI []byte
 		if sc.SubjectPubKey != nil {
 			var err error
-			agentSPKI, err = x509.MarshalPKIXPublicKey(sc.SubjectPubKey)
+			agentSPKI, err = pki.MarshalPublicKeySPKI(sc.SubjectPubKey)
 			if err != nil {
 				return nil, fmt.Errorf("aicjwt: marshal agent public key: %w", err)
 			}
 		}
-		if err := VerifyDelegationAuthorization(sc.UserCert, aic, agentSPKI); err != nil {
+		policy := EffectivePQCPolicy(sc.PQCPolicy, sc.PQCMigrationDeadline, time.Now())
+		if err := VerifyDelegationAuthorizationWithPolicy(sc.UserCert, aic, agentSPKI, policy); err != nil {
 			return nil, err
 		}
 	} else if !sc.DelegationAlreadyVerified {
@@ -128,6 +131,41 @@ func SignJWT(sc *SignConfig, opts JWTSignOptions) (*SignJWTResult, error) {
 		// signer certificate the caller must assert it verified the DA already.
 		return nil, fmt.Errorf("aicjwt: delegation authorization present but not verified: supply UserCert or set DelegationAlreadyVerified")
 	}
+	// Enforce the deployment PQC policy for JWT issuance even when the DA was
+	// already verified (e.g. OAuth token exchange synthesizes a DA): the CA
+	// signing key/certificate and any presented evidence must obey it.
+	deployPolicy := EffectivePQCPolicy(sc.PQCPolicy, sc.PQCMigrationDeadline, time.Now())
+	if deployPolicy != "" {
+		p, err := ParsePQCPolicy(deployPolicy)
+		if err != nil {
+			return nil, err
+		}
+		if sc.CACert != nil {
+			if err := EnforceCertificatePolicy(deployPolicy, sc.CACert, sc.CAKey.Public()); err != nil {
+				return nil, err
+			}
+		}
+		if aic.DelegationAuthorization != nil {
+			isPQCDA := pki.IsPQCSignatureOID(aic.DelegationAuthorization.SignatureAlgorithm.Algorithm)
+			switch p {
+			case PQCPolicyPQCRequired:
+				if !sc.DelegationAlreadyVerified && !isPQCDA {
+					return nil, fmt.Errorf("pqc-required: delegationAuthorization signature algorithm %s is not ML-DSA or Composite ML-DSA",
+						aic.DelegationAuthorization.SignatureAlgorithm.Algorithm)
+				}
+			case PQCPolicyLegacyClassical:
+				if isPQCDA {
+					return nil, fmt.Errorf("legacy-classical: delegationAuthorization signature algorithm is PQC")
+				}
+			}
+		}
+		if sc.UserCert != nil && deployPolicy == PQCPolicyLegacyClassical {
+			if alg, err := pki.CertificateSignatureAlgorithm(sc.UserCert); err == nil && pki.IsPQCSignatureOID(alg.Algorithm) {
+				return nil, fmt.Errorf("legacy-classical: principal certificate signature is PQC")
+			}
+		}
+	}
+
 	if sc.ConsumeDANonce != nil && aic.DelegationAuthorization != nil {
 		if err := sc.ConsumeDANonce(aic.DelegationAuthorization.Nonce); err != nil {
 			return nil, err

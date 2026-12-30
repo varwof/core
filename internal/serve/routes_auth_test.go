@@ -34,10 +34,11 @@ func TestDefaultRulesTokenEndpoints(t *testing.T) {
 			t.Errorf("%s %s: permission = %q, want %q", c.method, c.path, rule.Permission, c.want)
 		}
 	}
-	// Fallback rule still works: unregistered /api/v1/foo hits ca:list.
+	// Unregistered API routes must fail closed (deny) rather than fall through
+	// to a broadly-held permission such as ca:list.
 	rule, _ := rr.MatchWithParams("GET", "/api/v1/foo")
-	if rule == nil || rule.Permission != "ca:list" {
-		t.Errorf("GET /api/v1/foo: got %v, want ca:list fallback", rule)
+	if rule == nil || rule.Permission != "__deny__" {
+		t.Errorf("GET /api/v1/foo: got %v, want __deny__ fallback", rule)
 	}
 }
 

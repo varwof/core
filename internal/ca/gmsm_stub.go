@@ -9,6 +9,8 @@ import (
 	"crypto"
 	"crypto/x509"
 	"fmt"
+
+	pki "github.com/varwof/types"
 )
 
 var sm2Supported = false
@@ -18,7 +20,7 @@ func generateSM2Key() (crypto.Signer, error) {
 }
 
 func marshalPKIXPublicKey(pub crypto.PublicKey) ([]byte, error) {
-	return x509.MarshalPKIXPublicKey(pub)
+	return pki.MarshalPublicKeySPKI(pub)
 }
 
 func marshalSM2PrivateKey(_ crypto.PrivateKey) ([]byte, error) {
@@ -37,7 +39,7 @@ func parseSM2Certificate(_ []byte) (*x509.Certificate, error) {
 }
 
 func checkSM2PublicKeyStrength(pub any) error {
-	return fmt.Errorf("unsupported public key type %T (must be RSA, ECDSA or Ed25519)", pub)
+	return fmt.Errorf("unsupported public key type %T (must be RSA, ECDSA, Ed25519 or PQC)", pub)
 }
 
 func parseSM2PrivateKeyPEM(_ []byte, _ []byte) (crypto.Signer, error) {

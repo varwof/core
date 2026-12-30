@@ -204,6 +204,8 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 		s.apiAdminDispatch(w, r, path)
 	case path == "/admin/config":
 		s.apiConfig(w, r)
+	case path == "/admin/flush":
+		s.apiAdminFlush(w, r)
 	case path == "/audit":
 		s.apiAdminDispatch(w, r, path)
 	case path == "/ra" || strings.HasPrefix(path, "/ra/"):
@@ -923,7 +925,11 @@ func (s *Server) apiBatchIssue(w http.ResponseWriter, r *http.Request) {
 				}
 
 				signCfg := &ca.SignConfig{
-					DB: s.getDB(), CAKey: issuerKey, CACert: issuerCert,
+
+					PQCPolicy: cfg.PQCPolicy,
+
+					PQCMigrationDeadline: cfg.PQCMigrationDeadline,
+					DB:                   s.getDB(), CAKey: issuerKey, CACert: issuerCert,
 					CAName: caName, Profile: ca.Profile(profileName),
 					SkipDB:        true,
 					Hash:          cfg.Defaults.Hash,
@@ -1222,18 +1228,22 @@ func (as *aggregatorSigner) SignBatch(items []*ca.AggregatorReq, caName string) 
 		}
 
 		signCfg := &ca.SignConfig{
-			DB:            as.s.getDB(),
-			CAKey:         issuerKey,
-			CACert:        issuerCert,
-			CAName:        caName,
-			Profile:       ca.Profile(profileName),
-			Hash:          cfg.Defaults.Hash,
-			SubjectPubKey: privKey.Public(),
-			CommonName:    item.CN,
-			Validity:      365 * 24 * time.Hour,
-			CRLBaseURL:    cfg.CRL.CRLBaseURL,
-			OCSPURL:       cfg.Defaults.OCSPURL,
-			IssuerURL:     cfg.Defaults.IssuerURL,
+
+			PQCPolicy: cfg.PQCPolicy,
+
+			PQCMigrationDeadline: cfg.PQCMigrationDeadline,
+			DB:                   as.s.getDB(),
+			CAKey:                issuerKey,
+			CACert:               issuerCert,
+			CAName:               caName,
+			Profile:              ca.Profile(profileName),
+			Hash:                 cfg.Defaults.Hash,
+			SubjectPubKey:        privKey.Public(),
+			CommonName:           item.CN,
+			Validity:             365 * 24 * time.Hour,
+			CRLBaseURL:           cfg.CRL.CRLBaseURL,
+			OCSPURL:              cfg.Defaults.OCSPURL,
+			IssuerURL:            cfg.Defaults.IssuerURL,
 		}
 
 		if item.SAN != "" {
@@ -1355,7 +1365,11 @@ func (p *asyncJobProcessor) Process(items []ca.JobRequestItem) []ca.JobResultIte
 			}
 
 			signCfg := &ca.SignConfig{
-				DB: p.s.getDB(), CAKey: issuerKey, CACert: issuerCert,
+
+				PQCPolicy: cfg.PQCPolicy,
+
+				PQCMigrationDeadline: cfg.PQCMigrationDeadline,
+				DB:                   p.s.getDB(), CAKey: issuerKey, CACert: issuerCert,
 				CAName: caName, Profile: ca.Profile(profileName),
 				Hash: cfg.Defaults.Hash, SubjectPubKey: privKey.Public(),
 				CommonName: item.CN,

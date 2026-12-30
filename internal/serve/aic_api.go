@@ -21,15 +21,13 @@ func (s *Server) apiAICList(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
 	caName := r.URL.Query().Get("ca_name")
+	pqcPolicy := r.URL.Query().Get("pqc_policy")
+	daAlg := r.URL.Query().Get("da_signature_algorithm")
 
-	exts, err := s.getDB().ListAICExtensions(caName, limit, offset)
+	exts, total, err := s.getDB().ListAICExtensionsFiltered(caName, pqcPolicy, daAlg, limit, offset)
 	if err != nil {
 		s.apiErr(w, r, http.StatusInternalServerError, "aic.list_error", err.Error())
 		return
-	}
-	total, err := s.getDB().CountAICExtensions(caName)
-	if err != nil {
-		total = len(exts)
 	}
 	apiOK(w, aicListResponse{Extensions: exts, Total: total})
 }

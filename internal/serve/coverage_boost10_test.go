@@ -412,11 +412,11 @@ func TestReplayWAL(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("expected replayed cert, got %v", err)
 	}
-	// Corrupt line → skipped, no error
+	// Corrupt line → fail closed so records are not silently lost.
 	p3 := filepath.Join(dir, "corrupt.wal")
 	os.WriteFile(p3, []byte("not-json\n"+string(recJSON)), 0644)
-	if err := replayWAL(srv.getDB, p3); err != nil {
-		t.Fatalf("corrupt wal: %v", err)
+	if err := replayWAL(srv.getDB, p3); err == nil {
+		t.Fatal("corrupt wal: expected error, got nil")
 	}
 }
 

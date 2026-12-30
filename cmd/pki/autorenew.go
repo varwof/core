@@ -127,8 +127,18 @@ func renewCert(database *db.DB, cfg *internal.Config, caName, serial string, val
 		return "", fmt.Errorf("generate key: %w", err)
 	}
 
+	// Mint, persist and consume a one-time renewal authorization binding the
+	// old certificate's serial to the new key, then embed it in the issued
+	// certificate as rotation provenance (OIDRenewalToken, non-critical).
+	renewalToken, err := ca.NewRenewalAuthorization(database, oldCert, privKey.Public())
+	if err != nil {
+		return "", fmt.Errorf("renewal authorization: %w", err)
+	}
+
 	profile := detectProfile(oldCert)
 	signCfg := &ca.SignConfig{
+		PQCPolicy:             cfg.PQCPolicy,
+		PQCMigrationDeadline:  cfg.PQCMigrationDeadline,
 		DB:                    database,
 		CAKey:                 issuerKey,
 		CACert:                issuerCert,
@@ -150,6 +160,7 @@ func renewCert(database *db.DB, cfg *internal.Config, caName, serial string, val
 		InhibitPolicyMapping:  cfg.Defaults.InhibitPolicyMapping,
 		InhibitAnyPolicy:      cfg.Defaults.InhibitAnyPolicy,
 		PolicyFile:            cfg.Policy,
+		RenewalToken:          renewalToken,
 	}
 	signCfg.SANs = extractSANs(oldCert)
 	result, err := ca.Sign(signCfg)

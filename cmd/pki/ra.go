@@ -162,6 +162,8 @@ func cmdRAApprove(cfg *internal.Config, args []string) error {
 			return "", nil, fmt.Errorf("load CA: %w", err)
 		}
 		signCfg := &ca.SignConfig{
+			PQCPolicy:             cfg.PQCPolicy,
+			PQCMigrationDeadline:  cfg.PQCMigrationDeadline,
 			DB:                    database,
 			CAKey:                 issuerKey,
 			CACert:                issuerCert,
