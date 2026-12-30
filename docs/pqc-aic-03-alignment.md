@@ -55,7 +55,7 @@ publishing.
       key archive, pre-backup flush endpoint `POST /api/v1/admin/flush`,
       restore helper with checksum and decryption support.
 - [x] PQC CRL/OCSP/CMS coverage; Remote HSM raw-message/PSS protocol support.
-- [x] Release: tag `types` v0.10.1, `engine` v0.3.5, `core` v0.7.11; remove
+- [x] Release: tag `types` v0.10.1, `engine` v0.3.5, `core` v0.7.12; remove
       local `replace` directives (core uses published module versions).
 - [x] External audit anchoring: `audit anchor` verifies the full chain and
       exports the verified tail with optional detached CMS signature;
@@ -76,6 +76,11 @@ publishing.
       `cert:revoke` (admin/superadmin roles); every batch entry, principal
       certificate, and cascade target is checked against the caller's CA scope,
       rejecting out-of-scope entries before any revocation occurs.
+- [x] HA/operations: CRL renewal lock released each pass (standby takeover);
+      HA runbook covers single-active API/full, active-active TSA/OCSP/CRL,
+      shared-state consistency matrix, failover, key/TLS rotation, and audit
+      anchoring; `varwof-audit-anchor` exports signed anchors to WORM with
+      head comparison and retention.
 
 ## Checklist
 
