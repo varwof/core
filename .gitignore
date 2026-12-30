@@ -14,6 +14,7 @@ agentd
 pki-core-new
 .svn/
 *.test
+varwof-core.lock.*
 Thumbs.db
 /tmp/
 
