@@ -121,6 +121,14 @@ if password:
     env["MYSQL_PWD"] = password
 cmd = ["mysqldump", "--host", host, "--port", port,
        "--single-transaction", "--routines", "--events"]
+# MySQL 8 mysqldump queries information_schema.COLUMN_STATISTICS, which
+# MariaDB does not expose; disable it when the client supports the flag.
+try:
+    help_out = subprocess.run(["mysqldump", "--help"], capture_output=True, text=True, timeout=10).stdout
+    if "--column-statistics" in help_out:
+        cmd.append("--column-statistics=0")
+except Exception:
+    pass
 if user:
     cmd += ["--user", user]
 cmd.append(db)

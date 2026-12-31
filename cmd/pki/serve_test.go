@@ -346,10 +346,14 @@ func TestExpiryLoop(t *testing.T) {
 	tickCh := make(chan time.Time)
 	cfg := internal.DefaultConfig()
 	d := newTestDB(t)
+	done := make(chan struct{})
 	go func() {
 		expiryLoop(&cfg, d, tickCh)
+		close(done)
 	}()
 	tickCh <- time.Now()
+	close(tickCh)
+	<-done
 }
 
 func TestReloadConfigNowWithMuxesNoPath(t *testing.T) {
