@@ -68,6 +68,7 @@ func cmdInitFull(cfg *internal.Config, args []string) error {
 	skipServiceCerts := fs.Bool("skip-service-certs", false, "Skip automatic service certificate issuance")
 	capSchemes := fs.String("capability-schemes", "", "Capability schemes data tree to install into the deployment; sets capability_schemes in the generated config")
 	authzFile := fs.String("authorization-file", "", "Path to authz.json policy (default: write built-in authz.json to --out-dir)")
+	dbDSN := fs.String("db-dsn", "", "database DSN for the new PKI (default: SQLite under --out-dir)")
 	fs.Parse(args)
 	authzPath := *authzFile
 	if *org == "" {
@@ -139,8 +140,12 @@ func cmdInitFull(cfg *internal.Config, args []string) error {
 		cfg.CRL.CRLBaseURL = "http://" + *domain + "/crl"
 	}
 
-	// Use database in output directory (init-full creates a fresh PKI)
+	// Use database in output directory (init-full creates a fresh PKI), or the
+	// explicit DSN for PostgreSQL/MySQL deployments.
 	dbPath := filepath.Join(*baseDir, "pki.db")
+	if *dbDSN != "" {
+		dbPath = *dbDSN
+	}
 	database, err := db.Open(dbPath)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
@@ -343,7 +348,7 @@ func cmdInitFull(cfg *internal.Config, args []string) error {
 	if *configOut == "" {
 		*configOut = filepath.Join(*baseDir, "core.json")
 	}
-	if err := generateConfig(*baseDir, *configOut, *domain, *org, authzPath, capSchemesDir); err != nil {
+	if err := generateConfig(*baseDir, *configOut, *domain, *org, authzPath, capSchemesDir, *dbDSN); err != nil {
 		return fmt.Errorf("generate config: %w", err)
 	}
 	fmt.Println("  config file:", *configOut)
@@ -491,10 +496,14 @@ func issueServiceCert(database *db.DB, cfg *internal.Config, baseDir string, org
 }
 
 // generateConfig generates a ready-to-use core.json configuration file.
-func generateConfig(baseDir, configPath, domain, org, authzPath, capSchemesDir string) error {
+func generateConfig(baseDir, configPath, domain, org, authzPath, capSchemesDir, dbDSN string) error {
 	absBase, _ := filepath.Abs(baseDir)
+	dbValue := filepath.Join(absBase, "pki.db")
+	if dbDSN != "" {
+		dbValue = dbDSN
+	}
 	cfg := map[string]any{
-		"db":                 filepath.Join(absBase, "pki.db"),
+		"db":                 dbValue,
 		"authorization_file": authzPath,
 		"defaults": map[string]any{
 			"org":        org,

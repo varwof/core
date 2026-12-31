@@ -55,6 +55,34 @@ func TestCmdInitFullInitialCRL(t *testing.T) {
 	}
 }
 
+func TestCmdInitFullWithDBDSN(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "external.db")
+	dsn := "sqlite://" + dbPath
+	cfg := &internal.Config{}
+	err := cmdInitFull(cfg, []string{
+		"--org", "TestCorp",
+		"--domain", "test.varwof.com",
+		"--out-dir", dir,
+		"--config-out", filepath.Join(dir, "core.json"),
+		"--default-key-type", "ecdsa-p256",
+		"--db-dsn", dsn,
+	})
+	if err != nil {
+		t.Fatalf("cmdInitFull with db-dsn: %v", err)
+	}
+	loaded, err := internal.LoadConfig(filepath.Join(dir, "core.json"))
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if loaded.DB != dsn {
+		t.Fatalf("config db = %q, want %q", loaded.DB, dsn)
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		t.Fatalf("external DB not created at %s: %v", dbPath, err)
+	}
+}
+
 func TestCmdInitFullConfigOrg(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &internal.Config{}

@@ -253,9 +253,13 @@ systemctl start pki
 能力数据以及 `core.json`/`authz.json`/routes/policy 文件。
 `varwof-core-restore` 会校验 sha256，在设置
 `VARWOF_BACKUP_PASSPHRASE_FILE` 时解密 `.enc` 文件，恢复数据库并解包归档，
-原有文件保留在 `.pre-restore-<stamp>` 下。PostgreSQL/MySQL 需先自行恢复
-dump，再以 `--keys-only` 运行该脚本。恢复后执行 `varwof audit verify`，
-并确认 `/healthz` 返回 `status: ok`（包含 `crl_status: ok`）。
+原有文件保留在 `.pre-restore-<stamp>` 下。SQLite `.db` 直接复制；PostgreSQL
+自定义 dump（`.dump`）使用 `pg_restore`；MySQL/MariaDB gzip SQL dump
+（`.sql.gz`）使用 `mysql` 客户端。数据库 DSN 从 `core.json` 或
+`VARWOF_DB_DSN` 读取；若数据库已由外部工具恢复，则以 `--keys-only` 运行该脚本。
+恢复后执行 `varwof audit verify`，并确认 `/healthz` 返回 `status: ok`
+（包含 `crl_status: ok`）。SQLite、PostgreSQL、MariaDB 恢复流程分别由
+`scripts/test-backup-restore.sh` 和 `scripts/test-backup-restore-db.sh` 覆盖。
 
 ---
 

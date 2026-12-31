@@ -364,7 +364,8 @@ varwof init-full \
   --root-name "TestCorp Root CA" \
   --org "TestCorp" \
   --country CN \
-  --base-dir /opt/pki
+  --base-dir /opt/pki \
+  --db-dsn 'postgres://user:pass@localhost:5432/pkidb?sslmode=require'
 ```
 
 ### `varwof init-config`

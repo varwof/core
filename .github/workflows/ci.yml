@@ -81,6 +81,59 @@ jobs:
       - run: go install golang.org/x/vuln/cmd/govulncheck@latest
       - run: govulncheck ./...
 
+  backup-restore:
+    name: Backup/restore (${{ matrix.db }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - db: postgresql
+            dsn: postgres://core:core@127.0.0.1:5432/core_test?sslmode=disable
+          - db: mariadb
+            dsn: mysql://root:root@127.0.0.1:3306/core_test?charset=utf8mb4&parseTime=true
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: core
+          POSTGRES_PASSWORD: core
+          POSTGRES_DB: core_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U core"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+      - name: Install database clients
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client default-mysql-client
+      - name: Create MariaDB test database
+        if: matrix.db == 'mariadb'
+        run: mysql -h 127.0.0.1 -u root -proot -e "CREATE DATABASE IF NOT EXISTS core_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+      - name: Backup/restore smoke test
+        env:
+          VARWOF_TEST_DB_DSN: ${{ matrix.dsn }}
+        run: ./scripts/test-backup-restore-db.sh
+
   cross-build:
     runs-on: ubuntu-latest
     steps:

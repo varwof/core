@@ -254,10 +254,14 @@ certificates, configured CRL output files, capability data, and
 `core.json`/`authz.json`/routes/policy files. `varwof-core-restore` verifies
 checksums, decrypts `.enc` artifacts when `VARWOF_BACKUP_PASSPHRASE_FILE` is
 set, restores the database and extracts the archive, preserving previous
-files under `.pre-restore-<stamp>`. For PostgreSQL/MySQL, restore the dump
-first and run the helper with `--keys-only`. After restore run
-`varwof audit verify` and confirm `/healthz` reports `status: ok` (including
-`crl_status: ok`).
+files under `.pre-restore-<stamp>`. SQLite `.db` files are copied directly;
+PostgreSQL custom dumps (`.dump`) use `pg_restore` and MySQL/MariaDB gzipped
+SQL dumps (`.sql.gz`) use the `mysql` client. Pass the database DSN in
+`core.json` or `VARWOF_DB_DSN`; if the database was restored externally, run
+the helper with `--keys-only`. After restore run `varwof audit verify` and
+confirm `/healthz` reports `status: ok` (including `crl_status: ok`). The
+SQLite, PostgreSQL and MariaDB restore flows are exercised by
+`scripts/test-backup-restore.sh` and `scripts/test-backup-restore-db.sh`.
 
 ---
 
