@@ -51,6 +51,9 @@
    - `varwof --config /etc/varwof/core/core.json audit head` 与预期链尾一致
      （或锚点检查只报告预期内的新增条目）；
    - 测试 OCSP 查询严格验签通过，CRL 文件新鲜。
+
+`scripts/test-ha-failover.sh` 在真实 PostgreSQL 或 MariaDB 数据库上执行该
+拒绝/接管流程（并验证接管后的审计、OCSP、CRL、备份和锚点）；CI 对两种后端均运行。
 5. 若锁疑似未释放，检查数据库中旧会话（PostgreSQL 查看带
    `LockKeyServe` advisory key 的 `pg_locks`；MySQL 查看
    `IS_FREE_LOCK`）并终止陈旧会话；不得用同时运行两个活动 API/完整进程规避。

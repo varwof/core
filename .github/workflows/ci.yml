@@ -82,7 +82,7 @@ jobs:
       - run: govulncheck ./...
 
   backup-restore:
-    name: Backup/restore (${{ matrix.db }})
+    name: Backup/restore + HA (${{ matrix.db }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -90,8 +90,10 @@ jobs:
         include:
           - db: postgresql
             dsn: postgres://core:core@127.0.0.1:5432/core_test?sslmode=disable
+            ha_dsn: postgres://core:core@127.0.0.1:5432/core_ha_test?sslmode=disable
           - db: mariadb
             dsn: mysql://root:root@127.0.0.1:3306/core_test?charset=utf8mb4&parseTime=true
+            ha_dsn: mysql://root:root@127.0.0.1:3306/core_ha_test?charset=utf8mb4&parseTime=true
     services:
       postgres:
         image: postgres:16
@@ -126,13 +128,20 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-client default-mysql-client
-      - name: Create MariaDB test database
+      - name: Create MariaDB test databases
         if: matrix.db == 'mariadb'
-        run: mysql -h 127.0.0.1 -u root -proot -e "CREATE DATABASE IF NOT EXISTS core_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+        run: mysql -h 127.0.0.1 -u root -proot -e "CREATE DATABASE IF NOT EXISTS core_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE DATABASE IF NOT EXISTS core_ha_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+      - name: Create PostgreSQL HA test database
+        if: matrix.db == 'postgresql'
+        run: PGPASSWORD=core psql -h 127.0.0.1 -U core -d core_test -v ON_ERROR_STOP=1 -c 'CREATE DATABASE core_ha_test OWNER core'
       - name: Backup/restore smoke test
         env:
           VARWOF_TEST_DB_DSN: ${{ matrix.dsn }}
         run: ./scripts/test-backup-restore-db.sh
+      - name: HA failover smoke test
+        env:
+          VARWOF_TEST_DB_DSN: ${{ matrix.ha_dsn }}
+        run: ./scripts/test-ha-failover.sh
 
   cross-build:
     runs-on: ubuntu-latest

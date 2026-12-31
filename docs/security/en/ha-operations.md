@@ -55,6 +55,10 @@ standby takeover after the active instance exits.
    - `varwof --config /etc/varwof/core/core.json audit head` matches the
      expected tail (or anchor check reports only expected new entries);
    - a test OCSP query passes strict verification and CRL files are fresh.
+
+`scripts/test-ha-failover.sh` drives this refusal/takeover flow against a real
+PostgreSQL or MariaDB database (including post-failover audit, OCSP, CRL,
+backup, and anchor checks); CI runs it for both backends.
 5. If a lock appears stuck, inspect the database for the old session (for
    PostgreSQL `pg_locks` with the advisory key from `LockKeyServe`; for MySQL
    `IS_FREE_LOCK`) and terminate the stale client session; never run two active
