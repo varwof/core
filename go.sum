@@ -111,10 +111,8 @@ github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
 github.com/tjfoc/gmsm v1.4.1 h1:aMe1GlZb+0bLjn+cKTPEvvn9oUEBlJitaZiiBwsbgho=
 github.com/tjfoc/gmsm v1.4.1/go.mod h1:j4INPkHWMrhJb38G+J6W4Tw0AbuN8Thu3PbdVYhVcTE=
-github.com/varwof/engine v0.3.4 h1:F98PK0bc5wH0hf7kyK5CXZ3kQGymbr9+WzwZ1g2F5hw=
-github.com/varwof/engine v0.3.4/go.mod h1:yeTTd4PFDJUNzBN8DF9mALmrMkTGwogfNmoDvQUiaTs=
-github.com/varwof/engine v0.3.5 h1:zfEp/JVlglTgvKEc9wukukVug0J3duHF9EpPUZYJxF0=
-github.com/varwof/engine v0.3.5/go.mod h1:yeTTd4PFDJUNzBN8DF9mALmrMkTGwogfNmoDvQUiaTs=
+github.com/varwof/engine v0.3.7 h1:5k0N8bQMQzwtJwDRcnDs4PuprcERvJlsGuuvT8R/UC4=
+github.com/varwof/engine v0.3.7/go.mod h1:yeTTd4PFDJUNzBN8DF9mALmrMkTGwogfNmoDvQUiaTs=
 github.com/varwof/pkcs7 v0.1.1 h1:6pstcafNQ36t9RfNVpq6Jw+El86noER1zR/aq26+0v4=
 github.com/varwof/pkcs7 v0.1.1/go.mod h1:5ZDmWtTHfGamWu4DP3EutQF1MOHoMzSRovXWYbSg8qQ=
 github.com/varwof/register v0.1.0 h1:zgjSc44LPfGjJVWzHZjQZ76AG8ZhDMi9lYl4CKO9iCI=
