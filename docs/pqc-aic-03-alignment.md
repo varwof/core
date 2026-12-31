@@ -55,7 +55,7 @@ publishing.
       key archive, pre-backup flush endpoint `POST /api/v1/admin/flush`,
       restore helper with checksum and decryption support.
 - [x] PQC CRL/OCSP/CMS coverage; Remote HSM raw-message/PSS protocol support.
-- [x] Release: tag `types` v0.10.1, `engine` v0.3.5, `core` v0.7.14; remove
+- [x] Release: tag `types` v0.10.1, `engine` v0.3.5, `core` v0.7.15; remove
       local `replace` directives (core uses published module versions).
 - [x] External audit anchoring: `audit anchor` verifies the full chain and
       exports the verified tail with optional detached CMS signature;
@@ -85,6 +85,9 @@ publishing.
       deployments; `scripts/test-backup-restore-db.sh` covers encrypted backup,
       mutation marker, restore, audit-head equality, and restored `/healthz`;
       CI matrix runs PostgreSQL 16 and MariaDB 11.
+- [x] HA failover CI: `scripts/test-ha-failover.sh` proves standby refusal by
+      `LockKeyServe`, clean takeover after active stop, and post-failover
+      audit/OCSP/CRL/backup/anchor checks on PostgreSQL and MariaDB.
 
 ## Checklist
 
